@@ -40,8 +40,10 @@ function ActiveGameCard({
   onRefresh: () => Promise<void>;
 }) {
   const [submitting, setSubmitting] = useState(false);
-  const [cardPeeked, setCardPeeked] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [pinned, setPinned] = useState(false);
 
+  const showPrivateCard = holding || pinned;
   const { game } = activeGame;
   const checkedInCrew = data.attendees.filter((a) => Boolean(a.checkedInAt));
   const voteCrew = checkedInCrew.length > 0 ? checkedInCrew : data.attendees;
@@ -93,31 +95,40 @@ function ActiveGameCard({
       {game.slug === "impostor" && (
         <div className="space-y-4">
           <div
-            className="rounded-2xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none"
-            onPointerDown={() => setCardPeeked(true)}
-            onPointerUp={() => setCardPeeked(false)}
-            onPointerLeave={() => setCardPeeked(false)}
-            onPointerCancel={() => setCardPeeked(false)}
+            className="rounded-2xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none touch-none"
+            onPointerDown={() => setHolding(true)}
+            onPointerUp={() => setHolding(false)}
+            onPointerLeave={() => setHolding(false)}
+            onPointerCancel={() => setHolding(false)}
           >
             <div className="flex items-center justify-between text-xs text-white/75">
               <span className="flex items-center gap-1.5 font-medium text-emerald-300">
                 <Lock className="h-3.5 w-3.5" />
                 Private Card
+                {activeGame.totalPrompts > 0 && (
+                  <span className="text-white/60 font-normal">
+                    · Round {activeGame.promptIndex + 1} of{" "}
+                    {activeGame.totalPrompts}
+                  </span>
+                )}
               </span>
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setCardPeeked((v) => !v);
+                  setPinned((v) => !v);
+                  setHolding(false);
                 }}
                 className="text-xs font-semibold text-white underline cursor-pointer"
               >
-                {cardPeeked ? "Hide" : "Peek"}
+                {showPrivateCard ? "Hide" : "Peek"}
               </button>
             </div>
 
             {activeGame.impostorCard ? (
-              cardPeeked ? (
+              showPrivateCard ? (
                 activeGame.impostorCard.isImpostor ? (
                   <div className="rounded-xl bg-red-600 text-white p-4 space-y-1.5 text-center">
                     <ShieldAlert className="h-5 w-5 mx-auto" />
@@ -531,11 +542,11 @@ function ActiveGameCard({
       {/* 4. Mafia Private Role Card */}
       {game.slug === "mafia" && (
         <div
-          className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none"
-          onPointerDown={() => setCardPeeked(true)}
-          onPointerUp={() => setCardPeeked(false)}
-          onPointerLeave={() => setCardPeeked(false)}
-          onPointerCancel={() => setCardPeeked(false)}
+          className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none touch-none"
+          onPointerDown={() => setHolding(true)}
+          onPointerUp={() => setHolding(false)}
+          onPointerLeave={() => setHolding(false)}
+          onPointerCancel={() => setHolding(false)}
         >
           <div className="flex items-center justify-between text-xs text-white/75">
             <span className="flex items-center gap-1.5 font-medium text-emerald-300">
@@ -544,17 +555,20 @@ function ActiveGameCard({
             </span>
             <button
               type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                setCardPeeked((v) => !v);
+                setPinned((v) => !v);
+                setHolding(false);
               }}
               className="underline font-semibold text-white cursor-pointer"
             >
-              {cardPeeked ? "Hide" : "Peek"}
+              {showPrivateCard ? "Hide" : "Peek"}
             </button>
           </div>
           {activeGame.mySecretRole ? (
-            cardPeeked ? (
+            showPrivateCard ? (
               <div className="rounded-xl bg-white text-[#0E2A1F] p-3.5 space-y-1">
                 <p className="font-display text-xl font-bold">
                   {activeGame.mySecretRole}

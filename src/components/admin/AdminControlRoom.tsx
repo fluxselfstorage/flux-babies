@@ -44,6 +44,7 @@ export function AdminControlRoom({
 
   const [tab, setTab] = useState<HostTab>("overview");
   const [gamesSubTab, setGamesSubTab] = useState<GamesSubTab>("runner");
+  const [resetEpoch, setResetEpoch] = useState(0);
 
   const pendingSongsCount = data.songs.filter(
     (s) => s.status === "pending"
@@ -59,6 +60,7 @@ export function AdminControlRoom({
   async function handleDemoReset() {
     await fetch("/api/admin/demo/reset", { method: "POST" });
     await refresh();
+    setResetEpoch((n) => n + 1);
   }
 
   const tabs: Array<{
@@ -163,7 +165,11 @@ export function AdminControlRoom({
 
       <main className="mx-auto max-w-5xl px-4 sm:px-6 py-6">
         {tab === "overview" && (
-          <LiveControlPanel data={data} onRefresh={refresh} />
+          <LiveControlPanel
+            key={resetEpoch}
+            data={data}
+            onRefresh={refresh}
+          />
         )}
 
         {tab === "guests" && <GuestsQrPanel data={data} onRefresh={refresh} />}

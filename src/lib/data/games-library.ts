@@ -566,3 +566,29 @@ export const DEFAULT_AWARDS_LIBRARY: Array<{
     sortOrder: 7,
   },
 ];
+
+const LEGACY_GAME_MARKERS: Record<string, string[]> = {
+  most_likely_to: ["concert choreography", "coffee order"],
+  would_you_rather: ["Would You Rather / Hot Take Split", "Picnic fuel forever?"],
+  mafia: ["Mafia / Werewolf Role Dealer"],
+  charades: ["Charades / Act It Out", "Carrying heavy nylon bags"],
+  real_talk_swap: ["truly great Sunday"],
+  music_guessing: ["Afrobeats & Throwback Finish-The-Lyric"],
+  photo_scavenger: ["Park Photo Scavenger Hunt", "mid-air jump shot"],
+  lagos_trivia: ["Lagos & Pop-Culture Rapid Trivia"],
+};
+
+/**
+ * Detects pre-overhaul seeded game rows so existing Supabase or Demo datasets
+ * automatically upgrade to the grown-up Lagos prompts without wiping the DB.
+ */
+export function isLegacySeededGame(game: {
+  slug: string;
+  name: string;
+  prompts: GamePrompt[];
+}): boolean {
+  const markers = LEGACY_GAME_MARKERS[game.slug];
+  if (!markers) return false;
+  const blob = `${game.name}\n${game.prompts.map((p) => p.text).join("\n")}`;
+  return markers.some((marker) => blob.includes(marker));
+}

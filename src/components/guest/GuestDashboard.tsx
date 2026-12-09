@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -80,6 +80,11 @@ export function GuestDashboard({
     },
   });
 
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [tab, setTab] = useState<NavTab>("home");
   const [activeModal, setActiveModal] = useState<HomeModal>(null);
   const [rsvpStatus, setRsvpStatus] = useState<RsvpStatus>(
@@ -712,7 +717,7 @@ export function GuestDashboard({
       </main>
 
       {/* Home Modals (RSVP Sheet, Mission Modal, Pay Token Modal) */}
-      {typeof document !== "undefined" &&
+      {isClient &&
         createPortal(
           <AnimatePresence>
             {activeModal && (

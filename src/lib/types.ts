@@ -409,6 +409,7 @@ export interface GameRoundState {
   trackSubmitterId?: string;
   correctChoice?: string;
   isRevealed: boolean;
+  pointsAwarded?: boolean;
   responses: Record<string, string>; // guestId -> choice
   rolesByGuestId?: Record<string, MafiaRole>;
   impostorTopic?: string;

@@ -325,6 +325,54 @@ export function dealImpostors(guests: GuestRecord[]): string[] {
 }
 
 /**
+ * Computes auto-awarded points for an Impostor round:
+ * - Non-impostors who voted for an impostor earn +10 pts ("Impostor spotted")
+ * - Surviving impostors (when at least 1 vote was cast and they did not hold/tie
+ *   the highest vote count) earn +20 pts ("Impostor survived").
+ */
+export function computeImpostorRoundAwards(
+  impostorIds: string[],
+  responses: Record<string, string>
+): Array<{ guestId: string; points: number; note: string }> {
+  if (impostorIds.length === 0) return [];
+  const entries = Object.entries(responses);
+  if (entries.length === 0) return [];
+
+  const impostorSet = new Set(impostorIds);
+  const awards: Array<{ guestId: string; points: number; note: string }> = [];
+  const voteCounts = new Map<string, number>();
+
+  for (const [voterId, votedGuestId] of entries) {
+    voteCounts.set(votedGuestId, (voteCounts.get(votedGuestId) ?? 0) + 1);
+    if (!impostorSet.has(voterId) && impostorSet.has(votedGuestId)) {
+      awards.push({
+        guestId: voterId,
+        points: 10,
+        note: "Impostor spotted",
+      });
+    }
+  }
+
+  let maxVotes = 0;
+  for (const count of voteCounts.values()) {
+    if (count > maxVotes) maxVotes = count;
+  }
+
+  for (const impId of impostorIds) {
+    const votesOnImp = voteCounts.get(impId) ?? 0;
+    if (maxVotes === 0 || votesOnImp < maxVotes) {
+      awards.push({
+        guestId: impId,
+        points: 20,
+        note: "Impostor survived",
+      });
+    }
+  }
+
+  return awards;
+}
+
+/**
  * Picks an anonymous RSVP Secret Ammo (funFact) from checked-in guests
  * (falling back to any guest with a funFact if needed).
  */

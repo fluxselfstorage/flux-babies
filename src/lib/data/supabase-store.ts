@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth/crypto";
 import {
   assignUniquePoolDrafts,
+  computeImpostorRoundAwards,
   dealImpostors,
   dealMafiaRoles,
   findSmallestTeamId,
@@ -35,6 +36,7 @@ import {
 import {
   CURATED_GAMES_LIBRARY,
   DEFAULT_AWARDS_LIBRARY,
+  isLegacySeededGame,
 } from "@/lib/data/games-library";
 import type {
   AwardActionInput,
@@ -573,6 +575,55 @@ export class SupabaseRepository implements EventRepository {
         .select("*");
       games = (seededGames ?? []).map(mapGame);
     } else {
+      const curatedBySlug = new Map(
+        CURATED_GAMES_LIBRARY.map((g) => [g.slug, g])
+      );
+      const legacyUpgrades = games
+        .map((existing) => {
+          const updated = curatedBySlug.get(existing.slug);
+          return updated && isLegacySeededGame(existing)
+            ? { existing, updated }
+            : null;
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+      if (legacyUpgrades.length > 0) {
+        await Promise.all(
+          legacyUpgrades.map(({ existing, updated }) =>
+            this.db
+              .from("games")
+              .update({
+                name: updated.name,
+                category: updated.category,
+                engine_type: updated.engineType,
+                vibe_tag: updated.vibeTag,
+                description: updated.description,
+                format: updated.format,
+                phone_involvement: updated.phoneInvolvement,
+                participant_count: updated.participantCount,
+                duration_minutes: updated.durationMinutes,
+                instructions: updated.instructions,
+                scoring_rules: updated.scoringRules,
+                required_materials: updated.requiredMaterials,
+                prompts: updated.prompts,
+              })
+              .eq("id", existing.id)
+          )
+        );
+        const upgradedById = new Map(
+          legacyUpgrades.map(({ existing, updated }) => [
+            existing.id,
+            {
+              ...updated,
+              id: existing.id,
+              eventId: existing.eventId,
+              createdAt: existing.createdAt,
+            },
+          ])
+        );
+        games = games.map((g) => upgradedById.get(g.id) ?? g);
+      }
+
       const existingSlugs = new Set(games.map((g) => g.slug));
       const missingGames = CURATED_GAMES_LIBRARY.filter(
         (g) => !existingSlugs.has(g.slug)
@@ -1297,7 +1348,9 @@ export class SupabaseRepository implements EventRepository {
         pin_hash: hashPin(oneTimePin),
         rsvp_status: input.rsvpStatus ?? "pending",
         dietary_note: (input.dietaryNote ?? "").trim(),
-        contribution_status: input.contributionStatus ?? "unpaid",
+        contribution_status:
+          input.contributionStatus ??
+          ((input.contributionAmount ?? 0) > 0 ? "paid" : "unpaid"),
         contribution_amount: input.contributionAmount ?? 0,
         contribution_note: (input.contributionNote ?? "").trim(),
       })
@@ -2141,6 +2194,7 @@ export class SupabaseRepository implements EventRepository {
         trackArtworkUrl: wdt?.artworkUrl,
         trackSubmitterId: wdt?.submitterGuestId,
         isRevealed: false,
+        pointsAwarded: false,
         responses: {},
         rolesByGuestId: roles,
         impostorTopic,
@@ -2214,6 +2268,7 @@ export class SupabaseRepository implements EventRepository {
         impostorIds: nextImpostorIds,
         correctChoice: undefined,
         isRevealed: false,
+        pointsAwarded: false,
         responses: {},
       };
     } else if (input.action === "edit_prompt") {
@@ -2229,6 +2284,7 @@ export class SupabaseRepository implements EventRepository {
     } else if (input.action === "set_spotlight") {
       nextState.spotlightGuestId = input.guestId;
       nextState.isRevealed = false;
+      nextState.pointsAwarded = false;
       nextState.correctChoice = undefined;
       nextState.responses = {};
     } else if (input.action === "reveal_round") {
@@ -2243,23 +2299,30 @@ export class SupabaseRepository implements EventRepository {
           : undefined);
       if (
         input.autoAwardPoints &&
+        !session.roundState.pointsAwarded &&
         game?.slug === "impostor" &&
         session.roundState.impostorIds?.length
       ) {
-        const impostorSet = new Set(session.roundState.impostorIds);
-        const rows = Object.entries(session.roundState.responses)
-          .filter(([gId, resp]) => !impostorSet.has(gId) && impostorSet.has(resp))
-          .map(([gId]) => ({
-            event_id: eventId,
-            session_id: session.id,
-            guest_id: gId,
-            points: 10,
-            note: "Impostor spotted",
-          }));
+        const awards = computeImpostorRoundAwards(
+          session.roundState.impostorIds,
+          session.roundState.responses
+        );
+        const rows = awards.map((a) => ({
+          event_id: eventId,
+          session_id: session.id,
+          guest_id: a.guestId,
+          points: a.points,
+          note: a.note,
+        }));
         if (rows.length > 0) {
           await this.db.from("game_scores").insert(rows);
+          nextState.pointsAwarded = true;
         }
-      } else if (input.autoAwardPoints && winningAnswer) {
+      } else if (
+        input.autoAwardPoints &&
+        !session.roundState.pointsAwarded &&
+        winningAnswer
+      ) {
         const rows = Object.entries(session.roundState.responses)
           .filter(([, resp]) => resp === winningAnswer)
           .map(([gId]) => ({
@@ -2271,6 +2334,7 @@ export class SupabaseRepository implements EventRepository {
           }));
         if (rows.length > 0) {
           await this.db.from("game_scores").insert(rows);
+          nextState.pointsAwarded = true;
         }
       }
       await this.logActivity(
@@ -2287,6 +2351,7 @@ export class SupabaseRepository implements EventRepository {
         nextState.impostorIds = dealImpostors(bundle.guests);
         nextState.responses = {};
         nextState.isRevealed = false;
+        nextState.pointsAwarded = false;
         await this.logActivity(eventId, "admin", adminName, "impostors_dealt");
       } else {
         nextState.rolesByGuestId = dealMafiaRoles(bundle.guests);

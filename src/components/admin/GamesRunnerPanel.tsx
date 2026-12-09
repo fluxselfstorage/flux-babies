@@ -489,7 +489,9 @@ export function GamesRunnerPanel({
                       onChange={(e) => setAutoAward(e.target.checked)}
                       className="h-4 w-4 accent-[#0E2A1F] rounded"
                     />
-                    Auto-award +10 pts to correct guesses
+                    {activeGame.slug === "impostor"
+                      ? "Auto-award points (+10 spotters / +20 surviving Impostor)"
+                      : "Auto-award +10 pts to correct guesses"}
                   </label>
                 )}
 

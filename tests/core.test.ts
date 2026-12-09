@@ -7,11 +7,16 @@ import {
   resetAllRateLimits,
 } from "../src/lib/auth/rate-limit";
 import {
+  computeImpostorRoundAwards,
   dealImpostors,
   findSmallestTeamId,
   generateBalancedTeams,
   generateSmartPairings,
 } from "../src/lib/randomiser";
+import {
+  CURATED_GAMES_LIBRARY,
+  isLegacySeededGame,
+} from "../src/lib/data/games-library";
 import {
   buildLeaderboardDTO,
   sanitizeGuestDashboard,
@@ -554,7 +559,7 @@ test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secre
     status: "active" as const,
     winnerSummary: "",
     roundState: {
-      promptIndex: 0,
+      promptIndex: 3,
       impostorTopic: "Third Mainland Bridge",
       impostorIds: [impostorGuest.id],
       isRevealed: false,
@@ -565,6 +570,7 @@ test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secre
   };
 
   // Impostor view: sees isImpostor=true, word=null, and secret word never appears anywhere in DTO
+  // Yet promptIndex & totalPrompts still track the round accurately so client card state resets on Next!
   const impostorDto = sanitizeGuestDashboard({
     ...baseParams,
     currentGuest: impostorGuest,
@@ -572,6 +578,8 @@ test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secre
   });
   const libEntry = impostorDto.gamesLibrary.find((g) => g.slug === "impostor")!;
   assert.equal(libEntry.prompts.length, 0);
+  assert.equal(impostorDto.activeGame?.promptIndex, 3);
+  assert.equal(impostorDto.activeGame?.totalPrompts, impostorGame.prompts.length);
   assert.deepEqual(impostorDto.activeGame?.impostorCard, {
     isImpostor: true,
     word: null,
@@ -612,5 +620,89 @@ test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secre
   assert.equal(
     revealedDto.activeGame?.revealedImpostorTopic,
     "Third Mainland Bridge"
+  );
+});
+
+test("computeImpostorRoundAwards awards +10 to spotters and +20 to surviving impostors", () => {
+  // Case 1: Impostor caught (highest vote count) -> spotters get +10, impostor gets 0
+  const caught = computeImpostorRoundAwards(["imp-1"], {
+    "crew-1": "imp-1",
+    "crew-2": "imp-1",
+    "crew-3": "crew-2",
+    "imp-1": "imp-1", // Impostor voting for themselves must NEVER earn spotter pts
+  });
+  assert.deepEqual(caught, [
+    { guestId: "crew-1", points: 10, note: "Impostor spotted" },
+    { guestId: "crew-2", points: 10, note: "Impostor spotted" },
+  ]);
+
+  // Case 2: Impostor survives (someone else got more votes) -> spotter gets +10, surviving impostor gets +20
+  const survived = computeImpostorRoundAwards(["imp-1"], {
+    "crew-1": "crew-2",
+    "crew-2": "crew-3",
+    "crew-3": "crew-2",
+    "crew-4": "imp-1",
+  });
+  assert.deepEqual(survived, [
+    { guestId: "crew-4", points: 10, note: "Impostor spotted" },
+    { guestId: "imp-1", points: 20, note: "Impostor survived" },
+  ]);
+
+  // Case 3: No votes cast -> no points awarded
+  assert.deepEqual(computeImpostorRoundAwards(["imp-1"], {}), []);
+});
+
+test("isLegacySeededGame detects pre-overhaul corny games and accepts all updated Lagos games", () => {
+  for (const g of CURATED_GAMES_LIBRARY) {
+    assert.equal(
+      isLegacySeededGame(g),
+      false,
+      `Updated curated game ${g.slug} should not be flagged as legacy`
+    );
+  }
+
+  assert.equal(
+    isLegacySeededGame({
+      slug: "photo_scavenger",
+      name: "Park Photo Scavenger Hunt",
+      prompts: [
+        {
+          id: "ps-3",
+          text: "An action mid-air jump shot where everyone looks effortlessly cool.",
+          tag: "fun",
+        },
+      ],
+    }),
+    true
+  );
+
+  assert.equal(
+    isLegacySeededGame({
+      slug: "real_talk_swap",
+      name: "Real Talk Pair Swap",
+      prompts: [
+        {
+          id: "rt-8",
+          text: "What does a truly great Sunday look like for you?",
+          tag: "connection",
+        },
+      ],
+    }),
+    true
+  );
+
+  assert.equal(
+    isLegacySeededGame({
+      slug: "most_likely_to",
+      name: "Who's Most Likely To",
+      prompts: [
+        {
+          id: "ml-11",
+          text: "Most likely to quietly remember everyone's birthday and coffee order.",
+          tag: "connection",
+        },
+      ],
+    }),
+    true
   );
 });

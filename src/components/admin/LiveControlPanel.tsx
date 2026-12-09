@@ -74,16 +74,40 @@ export function LiveControlPanel({
   );
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: "ok" | "error";
+    text: string;
+  } | null>(null);
 
   async function patchEvent(payload: Record<string, unknown>, key: string) {
     setBusyKey(key);
+    setFeedback(null);
     try {
-      await fetch("/api/admin/event", {
+      const res = await fetch("/api/admin/event", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setFeedback({
+          type: "error",
+          text: json?.error ?? "Could not save changes. Check your inputs.",
+        });
+        return;
+      }
       await onRefresh();
+      if (
+        key === "save-stage" ||
+        key === "save-phones-down-copy" ||
+        key === "dress-aza" ||
+        key === "spot-album"
+      ) {
+        setFeedback({ type: "ok", text: "Settings saved." });
+        setTimeout(() => setFeedback(null), 2200);
+      }
     } finally {
       setBusyKey(null);
     }
@@ -140,6 +164,17 @@ export function LiveControlPanel({
 
   return (
     <div className="space-y-5">
+      {feedback && (
+        <div
+          className={`rounded-xl px-4 py-2.5 text-xs font-medium border ${
+            feedback.type === "error"
+              ? "bg-red-50 border-red-200 text-red-700"
+              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
       {/* 1. Schedule / Current Stage Switcher */}
       <section className={`${CARD_CLS} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">

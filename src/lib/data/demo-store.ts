@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth/crypto";
 import {
   assignUniquePoolDrafts,
+  computeImpostorRoundAwards,
   dealImpostors,
   dealMafiaRoles,
   DEFAULT_TEAM_COLORS,
@@ -39,6 +40,7 @@ import {
 import {
   CURATED_GAMES_LIBRARY,
   DEFAULT_AWARDS_LIBRARY,
+  isLegacySeededGame,
 } from "@/lib/data/games-library";
 import { createDemoSeedState, type DemoState } from "@/lib/data/demo-seed";
 import type {
@@ -157,6 +159,21 @@ function loadState(): DemoState {
           eventId: parsed.event.id,
           createdAt: new Date().toISOString(),
         }));
+        const curatedBySlug = new Map(
+          CURATED_GAMES_LIBRARY.map((g) => [g.slug, g])
+        );
+        parsed.games = parsed.games.map((existing) => {
+          const updated = curatedBySlug.get(existing.slug);
+          if (updated && isLegacySeededGame(existing)) {
+            return {
+              ...updated,
+              id: existing.id,
+              eventId: existing.eventId,
+              createdAt: existing.createdAt,
+            };
+          }
+          return existing;
+        });
         const existingSlugs = new Set(parsed.games.map((g) => g.slug));
         for (const libGame of CURATED_GAMES_LIBRARY) {
           if (!existingSlugs.has(libGame.slug)) {
@@ -819,7 +836,9 @@ export class DemoFileRepository implements EventRepository {
       rsvpStatus: input.rsvpStatus ?? "pending",
       dietaryNote: (input.dietaryNote ?? "").trim(),
       funFact: "",
-      contributionStatus: input.contributionStatus ?? "unpaid",
+      contributionStatus:
+        input.contributionStatus ??
+        ((input.contributionAmount ?? 0) > 0 ? "paid" : "unpaid"),
       contributionAmount: input.contributionAmount ?? 0,
       contributionNote: (input.contributionNote ?? "").trim(),
       checkedInAt: null,
@@ -1692,6 +1711,7 @@ export class DemoFileRepository implements EventRepository {
           trackArtworkUrl: wdt?.artworkUrl,
           trackSubmitterId: wdt?.submitterGuestId,
           isRevealed: false,
+          pointsAwarded: false,
           responses: {},
           rolesByGuestId: roles,
           impostorTopic,
@@ -1761,6 +1781,7 @@ export class DemoFileRepository implements EventRepository {
           impostorIds: nextImpostorIds,
           correctChoice: undefined,
           isRevealed: false,
+          pointsAwarded: false,
           responses: {},
         };
       } else if (input.action === "edit_prompt") {
@@ -1778,6 +1799,7 @@ export class DemoFileRepository implements EventRepository {
       } else if (input.action === "set_spotlight") {
         session.roundState.spotlightGuestId = input.guestId;
         session.roundState.isRevealed = false;
+        session.roundState.pointsAwarded = false;
         session.roundState.correctChoice = undefined;
         session.roundState.responses = {};
       } else if (input.action === "reveal_round") {
@@ -1795,31 +1817,40 @@ export class DemoFileRepository implements EventRepository {
 
         if (
           input.autoAwardPoints &&
+          !session.roundState.pointsAwarded &&
           game?.slug === "impostor" &&
           session.roundState.impostorIds?.length
         ) {
-          const impostorSet = new Set(session.roundState.impostorIds);
-          for (const [gId, resp] of Object.entries(
+          const awards = computeImpostorRoundAwards(
+            session.roundState.impostorIds,
             session.roundState.responses
-          )) {
-            if (!impostorSet.has(gId) && impostorSet.has(resp)) {
-              state.gameScores.push({
-                id: crypto.randomUUID(),
-                eventId: state.event.id,
-                sessionId: session.id,
-                teamId: null,
-                guestId: gId,
-                points: 10,
-                note: "Impostor spotted",
-                createdAt: now,
-              });
-            }
+          );
+          for (const a of awards) {
+            state.gameScores.push({
+              id: crypto.randomUUID(),
+              eventId: state.event.id,
+              sessionId: session.id,
+              teamId: null,
+              guestId: a.guestId,
+              points: a.points,
+              note: a.note,
+              createdAt: now,
+            });
           }
-        } else if (input.autoAwardPoints && winningAnswer) {
+          if (awards.length > 0) {
+            session.roundState.pointsAwarded = true;
+          }
+        } else if (
+          input.autoAwardPoints &&
+          !session.roundState.pointsAwarded &&
+          winningAnswer
+        ) {
+          let awardedAny = false;
           for (const [gId, resp] of Object.entries(
             session.roundState.responses
           )) {
             if (resp === winningAnswer) {
+              awardedAny = true;
               state.gameScores.push({
                 id: crypto.randomUUID(),
                 eventId: state.event.id,
@@ -1832,6 +1863,9 @@ export class DemoFileRepository implements EventRepository {
               });
             }
           }
+          if (awardedAny) {
+            session.roundState.pointsAwarded = true;
+          }
         }
         logActivity(state, "admin", adminName, "game_round_revealed", {
           game: game?.name ?? "",
@@ -1843,6 +1877,7 @@ export class DemoFileRepository implements EventRepository {
           session.roundState.impostorIds = dealImpostors(state.guests);
           session.roundState.responses = {};
           session.roundState.isRevealed = false;
+          session.roundState.pointsAwarded = false;
           logActivity(state, "admin", adminName, "impostors_dealt");
         } else {
           session.roundState.rolesByGuestId = dealMafiaRoles(state.guests);

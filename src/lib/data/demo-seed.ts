@@ -427,7 +427,7 @@ export function createDemoSeedState(): DemoState {
       id: "ann-1",
       eventId: EVENT_ID,
       title: "Dec 23 · 12 Noon Sharp at Ndubuisi Kanu Park",
-      body: "Confirm your RSVP below and load up the picnic playlist before Wednesday! No Taylor Swift raids please.",
+      body: "Tap RSVP above to lock in your spot and add your 3 secret songs before Wednesday! No Taylor Swift raids please.",
       isPinned: true,
       createdBy: "Ayomide Aderotoye",
       createdAt: now,

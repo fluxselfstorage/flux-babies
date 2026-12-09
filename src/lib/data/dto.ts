@@ -475,10 +475,15 @@ export function sanitizeActiveGameDTO(params: {
 
   const publicGame = toGamePublicDTO(game, includeSpicyPrompts);
   const rs = session.roundState;
+  const visibleSourcePrompts = game.prompts.filter(
+    (p) => includeSpicyPrompts || p.tag !== "spicy"
+  );
   const prompts = publicGame.prompts;
+  const effectiveTotalPrompts =
+    game.slug === "impostor" ? visibleSourcePrompts.length : prompts.length;
   const safeIdx =
-    prompts.length > 0
-      ? Math.max(0, Math.min(prompts.length - 1, rs.promptIndex ?? 0))
+    effectiveTotalPrompts > 0
+      ? Math.max(0, Math.min(effectiveTotalPrompts - 1, rs.promptIndex ?? 0))
       : 0;
   const basePrompt = prompts[safeIdx] ?? null;
 
@@ -576,6 +581,7 @@ export function sanitizeActiveGameDTO(params: {
       : undefined;
 
   const impostorIds = rs.impostorIds ?? [];
+  const impostorFallbackWord = visibleSourcePrompts[safeIdx]?.text ?? null;
   const impostorCard =
     game.slug === "impostor"
       ? impostorIds.length > 0
@@ -583,7 +589,7 @@ export function sanitizeActiveGameDTO(params: {
           ? { isImpostor: true, word: null }
           : {
               isImpostor: false,
-              word: rs.impostorTopic ?? basePrompt?.text ?? null,
+              word: rs.impostorTopic ?? impostorFallbackWord,
             }
         : null
       : undefined;
@@ -597,7 +603,7 @@ export function sanitizeActiveGameDTO(params: {
 
   const revealedImpostorTopic =
     isRevealed && game.slug === "impostor"
-      ? rs.impostorTopic ?? basePrompt?.text ?? undefined
+      ? rs.impostorTopic ?? impostorFallbackWord ?? undefined
       : undefined;
 
   return {
@@ -605,7 +611,7 @@ export function sanitizeActiveGameDTO(params: {
     game: publicGame,
     status: "active",
     promptIndex: safeIdx,
-    totalPrompts: prompts.length,
+    totalPrompts: effectiveTotalPrompts,
     currentPrompt,
     ...(currentTrack ? { currentTrack } : {}),
     spotlightGuestId: rs.spotlightGuestId ?? null,

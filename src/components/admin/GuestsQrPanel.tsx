@@ -98,14 +98,16 @@ export function GuestsQrPanel({
 
   async function handleAddGuest(e: React.FormEvent) {
     e.preventDefault();
+    const amount = newContribAmount.trim()
+      ? Math.max(0, Number(newContribAmount) || 0)
+      : 0;
     const res = await fetch("/api/admin/guests", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         displayName: newName,
-        contributionAmount: newContribAmount.trim()
-          ? Number(newContribAmount) || 0
-          : 0,
+        contributionAmount: amount,
+        contributionStatus: amount > 0 ? "paid" : "unpaid",
       }),
     });
     const json = await res.json();

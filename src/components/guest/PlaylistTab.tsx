@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -41,6 +41,11 @@ export function PlaylistTab({
   data: GuestDashboardDTO;
   onRefresh: () => Promise<void>;
 }) {
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [filter, setFilter] = useState<SongCategory | "all">("all");
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -387,7 +392,7 @@ export function PlaylistTab({
       )}
 
       {/* Add Song Bottom Sheet */}
-      {typeof document !== "undefined" &&
+      {isClient &&
         createPortal(
           <AnimatePresence>
             {sheetOpen && (

@@ -217,19 +217,21 @@ export function RandomiserPanel({
                 >
                   <div className="flex items-center justify-between gap-2">
                     {renamingTeamId === team.id ? (
-                      <div className="flex items-center gap-1.5 flex-1">
-                        <label
-                          htmlFor={`rename-team-${team.id}`}
-                          className="sr-only"
-                        >
-                          Team Name
-                        </label>
-                        <input
-                          id={`rename-team-${team.id}`}
-                          value={teamNameDraft}
-                          onChange={(e) => setTeamNameDraft(e.target.value)}
-                          className={`${INPUT_CLS} h-8 text-xs`}
-                        />
+                      <div className="flex items-end gap-1.5 flex-1">
+                        <div className="flex-1">
+                          <label
+                            htmlFor={`rename-team-${team.id}`}
+                            className="block text-[11px] font-medium text-neutral-600 mb-1"
+                          >
+                            Team Name
+                          </label>
+                          <input
+                            id={`rename-team-${team.id}`}
+                            value={teamNameDraft}
+                            onChange={(e) => setTeamNameDraft(e.target.value)}
+                            className={`${INPUT_CLS} h-8 text-xs`}
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={async () => {

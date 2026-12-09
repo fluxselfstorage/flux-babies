@@ -27,7 +27,7 @@ export function PollsAwardsPanel({
   const [hideUntilClosed, setHideUntilClosed] = useState(true);
 
   // Score state
-  const [scoreTarget, setScoreTarget] = useState("team:");
+  const [scoreTarget, setScoreTarget] = useState("");
   const [points, setPoints] = useState("10");
   const [scoreNote, setScoreNote] = useState("");
 
@@ -321,7 +321,7 @@ export function PollsAwardsPanel({
               onChange={(e) => setScoreTarget(e.target.value)}
               className={INPUT_CLS}
             >
-              <option value="team:">Pick Team or Guest...</option>
+              <option value="">Pick Team or Guest...</option>
               {data.teams.map((t) => (
                 <option key={t.id} value={`team:${t.id}`}>
                   Team: {t.name}
@@ -530,33 +530,38 @@ export function PollsAwardsPanel({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <label htmlFor={`award-winner-${award.id}`} className="sr-only">
-                  Winner for {award.title}
-                </label>
-                <select
-                  id={`award-winner-${award.id}`}
-                  value={award.winnerGuestId ?? ""}
-                  onChange={async (e) => {
-                    await fetch(`/api/admin/awards/${award.id}`, {
-                      method: "PATCH",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        action: "set_winner",
-                        guestId: e.target.value || null,
-                      }),
-                    });
-                    await onRefresh();
-                  }}
-                  className="h-9 rounded-xl bg-[#F4F5F6] border border-neutral-300 px-2.5 text-xs text-neutral-900"
-                >
-                  <option value="">Auto-pick top nominee</option>
-                  {data.guests.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      Winner: {g.displayName}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex flex-wrap items-end gap-2">
+                <div>
+                  <label
+                    htmlFor={`award-winner-${award.id}`}
+                    className="block text-[11px] font-medium text-neutral-500 mb-1"
+                  >
+                    Winner Override
+                  </label>
+                  <select
+                    id={`award-winner-${award.id}`}
+                    value={award.winnerGuestId ?? ""}
+                    onChange={async (e) => {
+                      await fetch(`/api/admin/awards/${award.id}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "set_winner",
+                          guestId: e.target.value || null,
+                        }),
+                      });
+                      await onRefresh();
+                    }}
+                    className="h-9 rounded-xl bg-[#F4F5F6] border border-neutral-300 px-2.5 text-xs text-neutral-900"
+                  >
+                    <option value="">Auto-pick top nominee</option>
+                    {data.guests.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        Winner: {g.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
                 <button
                   type="button"
