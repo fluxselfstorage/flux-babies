@@ -4,16 +4,22 @@ import { useState } from "react";
 import {
   Eye,
   EyeOff,
-  History,
   Lock,
   Plus,
   RefreshCw,
   Shuffle,
   Trash2,
   Unlock,
-  Users,
 } from "lucide-react";
 import type { AdminDashboardDTO } from "@/lib/types";
+import {
+  BTN_ICON_DESTRUCTIVE,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_CLS,
+  INPUT_CLS,
+  LABEL_CLS,
+} from "@/components/admin/AdminUi";
 
 export function RandomiserPanel({
   data,
@@ -62,57 +68,59 @@ export function RandomiserPanel({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Checked-In Eligibility Banner */}
-      <div className="rounded-2xl bg-[#143B2B] border border-[#BEF264]/30 px-4 py-3 text-xs text-[#F7F5EE] flex items-center justify-between gap-2">
+    <div className="space-y-5">
+      {/* Eligibility Summary */}
+      <div className="rounded-xl bg-white border border-neutral-200 px-4 py-3 text-xs text-neutral-600 flex items-center justify-between gap-2">
         <span>
-          Only guests physically <strong>Checked In at the Park</strong> enter
-          Team &amp; Pair randomisation.
+          Only guests checked in at the park are included in Teams and Pairings.
         </span>
-        <span className="shrink-0 font-mono font-bold text-[#BEF264]">
-          {checkedInCount} eligible
+        <span className="shrink-0 font-semibold text-[#0E2A1F] tabular-nums">
+          {checkedInCount} checked in
         </span>
       </div>
 
-      {/* 1. Balanced Team Generator */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
+      {/* 1. Teams */}
+      <section className={`${CARD_CLS} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-mono uppercase tracking-wider text-[#143B2B] font-bold">
-              Draft → Lock → Reroll → Reveal
-            </p>
-            <h2 className="font-display text-xl font-extrabold flex items-center gap-2">
-              <Users className="h-5 w-5 text-[#143B2B]" />
-              Team Generator
+            <h2 className="font-display text-base font-bold text-neutral-900">
+              Teams
             </h2>
+            <p className="text-xs text-neutral-500">
+              Generate balanced teams, lock anyone in place, then reveal when
+              ready.
+            </p>
           </div>
 
           {data.teams.length > 0 && (
             <span
-              className={`rounded-full px-3 py-1 text-xs font-mono font-bold ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                 teamsRevealed
-                  ? "bg-[#BEF264] text-[#091C14]"
-                  : "bg-[#EAE5D9] text-[#4B5563]"
+                  ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
+                  : "bg-neutral-100 text-neutral-600"
               }`}
             >
-              {teamsRevealed ? "LIVE ON GUEST SCREENS" : "PRIVATE DRAFT"}
+              {teamsRevealed ? "Visible to guests" : "Private draft"}
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs font-semibold text-[#4B5563]">
-            Teams:
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-36">
+            <label htmlFor="team-count-select" className={LABEL_CLS}>
+              Number of Teams
+            </label>
             <select
+              id="team-count-select"
               value={teamCount}
               onChange={(e) => setTeamCount(Number(e.target.value))}
-              className="ml-2 min-h-10 rounded-xl bg-white border border-[#EAE5D9] px-3 text-xs font-bold"
+              className={INPUT_CLS}
             >
               <option value={2}>2 Teams</option>
               <option value={3}>3 Teams</option>
               <option value={4}>4 Teams</option>
             </select>
-          </label>
+          </div>
 
           <button
             type="button"
@@ -123,9 +131,9 @@ export function RandomiserPanel({
                 teamCount,
               })
             }
-            className="min-h-10 rounded-xl bg-[#0E2A1F] text-[#BEF264] text-xs font-bold px-3.5 inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+            className={BTN_PRIMARY}
           >
-            <Shuffle className="h-3.5 w-3.5" />
+            <Shuffle className="h-4 w-4" />
             Generate Draft
           </button>
 
@@ -137,9 +145,9 @@ export function RandomiserPanel({
                 onClick={() =>
                   void postRandomiser("teams", { action: "reroll_unlocked" })
                 }
-                className="min-h-10 rounded-xl bg-[#EAE5D9] text-[#111827] text-xs font-bold px-3.5 inline-flex items-center gap-1.5 cursor-pointer"
+                className={BTN_SECONDARY}
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-4 w-4" />
                 Reroll Unlocked
               </button>
 
@@ -150,10 +158,10 @@ export function RandomiserPanel({
                   onClick={() =>
                     void postRandomiser("teams", { action: "reveal" })
                   }
-                  className="min-h-10 rounded-xl bg-[#BEF264] text-[#091C14] text-xs font-extrabold px-4 inline-flex items-center gap-1.5 cursor-pointer"
+                  className={BTN_PRIMARY}
                 >
-                  <Eye className="h-3.5 w-3.5" />
-                  Reveal Teams to Guests
+                  <Eye className="h-4 w-4" />
+                  Reveal Teams
                 </button>
               ) : (
                 <button
@@ -162,9 +170,9 @@ export function RandomiserPanel({
                   onClick={() =>
                     void postRandomiser("teams", { action: "hide" })
                   }
-                  className="min-h-10 rounded-xl bg-white border border-[#EAE5D9] text-[#4B5563] text-xs font-bold px-3.5 inline-flex items-center gap-1.5 cursor-pointer"
+                  className={BTN_SECONDARY}
                 >
-                  <EyeOff className="h-3.5 w-3.5" />
+                  <EyeOff className="h-4 w-4" />
                   Hide Teams
                 </button>
               )}
@@ -173,11 +181,11 @@ export function RandomiserPanel({
         </div>
 
         {data.teams.length > 0 ? (
-          <>
+          <div className="space-y-4">
             {latecomers.length > 0 && (
-              <div className="rounded-2xl bg-[#BEF264]/45 border border-[#0E2A1F]/25 p-3.5 space-y-2">
-                <p className="font-mono text-[11px] font-bold uppercase text-[#091C14]">
-                  Latecomers Checked In Without a Team ({latecomers.length})
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-2">
+                <p className="text-xs font-semibold text-amber-900">
+                  Late arrivals without a team ({latecomers.length})
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {latecomers.map((late) => (
@@ -191,153 +199,173 @@ export function RandomiserPanel({
                           guestId: late.id,
                         })
                       }
-                      className="min-h-9 rounded-xl bg-[#0E2A1F] text-[#BEF264] px-3 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className={`${BTN_PRIMARY} h-9 px-3 text-xs`}
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Drop {late.displayName} Into Smallest Team
+                      Add {late.displayName} to Smallest Team
                     </button>
                   ))}
                 </div>
               </div>
             )}
-            <div className="grid sm:grid-cols-2 gap-3">
-            {data.teams.map((team) => (
-              <div
-                key={team.id}
-                className="rounded-2xl bg-white border border-[#EAE5D9] p-4 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  {renamingTeamId === team.id ? (
-                    <div className="flex items-center gap-1.5 flex-1">
-                      <input
-                        value={teamNameDraft}
-                        onChange={(e) => setTeamNameDraft(e.target.value)}
-                        className="min-h-8 flex-1 rounded-lg border border-[#EAE5D9] px-2 text-xs font-bold"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await postRandomiser("teams", {
-                            action: "rename_team",
-                            teamId: team.id,
-                            name: teamNameDraft,
-                          });
-                          setRenamingTeamId(null);
-                        }}
-                        className="rounded-lg bg-[#0E2A1F] text-[#BEF264] px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenamingTeamId(team.id);
-                        setTeamNameDraft(team.name);
-                      }}
-                      className="font-display font-extrabold text-sm flex items-center gap-2 hover:underline cursor-pointer"
-                    >
-                      <span
-                        className="h-3 w-3 rounded-full"
-                        style={{ backgroundColor: team.color }}
-                      />
-                      {team.name}
-                    </button>
-                  )}
-                  <span className="font-mono text-[11px] text-[#4B5563]">
-                    {team.members.length} members
-                  </span>
-                </div>
 
-                <div className="space-y-1.5">
-                  {team.members.map((m) => (
-                    <div
-                      key={m.guestId}
-                      className="flex items-center justify-between rounded-xl bg-[#F7F5EE] px-3 py-2 text-xs"
-                    >
-                      <span className="font-semibold">{m.displayName}</span>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {data.teams.map((team) => (
+                <div
+                  key={team.id}
+                  className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    {renamingTeamId === team.id ? (
+                      <div className="flex items-center gap-1.5 flex-1">
+                        <label
+                          htmlFor={`rename-team-${team.id}`}
+                          className="sr-only"
+                        >
+                          Team Name
+                        </label>
+                        <input
+                          id={`rename-team-${team.id}`}
+                          value={teamNameDraft}
+                          onChange={(e) => setTeamNameDraft(e.target.value)}
+                          className={`${INPUT_CLS} h-8 text-xs`}
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await postRandomiser("teams", {
+                              action: "rename_team",
+                              teamId: team.id,
+                              name: teamNameDraft,
+                            });
+                            setRenamingTeamId(null);
+                          }}
+                          className={`${BTN_PRIMARY} h-8 px-3 text-xs`}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() =>
-                          void postRandomiser("teams", {
-                            action: "toggle_lock",
-                            guestId: m.guestId,
-                          })
-                        }
-                        className={`rounded-lg px-2 py-1 inline-flex items-center gap-1 font-semibold cursor-pointer ${
-                          m.isLocked
-                            ? "bg-[#0E2A1F] text-[#BEF264]"
-                            : "bg-white text-[#4B5563]"
-                        }`}
+                        onClick={() => {
+                          setRenamingTeamId(team.id);
+                          setTeamNameDraft(team.name);
+                        }}
+                        className="font-semibold text-sm text-neutral-900 flex items-center gap-2 hover:underline cursor-pointer"
                       >
-                        {m.isLocked ? (
-                          <>
-                            <Lock className="h-3 w-3" /> Locked
-                          </>
-                        ) : (
-                          <>
-                            <Unlock className="h-3 w-3" /> Lock
-                          </>
-                        )}
+                        <span
+                          className="h-3 w-3 rounded-full"
+                          style={{ backgroundColor: team.color }}
+                        />
+                        {team.name}
                       </button>
-                    </div>
-                  ))}
+                    )}
+                    <span className="text-xs text-neutral-500">
+                      {team.members.length} members
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {team.members.map((m) => (
+                      <div
+                        key={m.guestId}
+                        className="flex items-center justify-between rounded-lg bg-white border border-neutral-200 px-3 py-2 text-xs"
+                      >
+                        <span className="font-medium text-neutral-900">
+                          {m.displayName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void postRandomiser("teams", {
+                              action: "toggle_lock",
+                              guestId: m.guestId,
+                            })
+                          }
+                          className={`rounded-lg px-2 py-1 inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer border ${
+                            m.isLocked
+                              ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                              : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+                          }`}
+                        >
+                          {m.isLocked ? (
+                            <>
+                              <Lock className="h-3 w-3" /> Locked
+                            </>
+                          ) : (
+                            <>
+                              <Unlock className="h-3 w-3" /> Lock
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
             </div>
-          </>
+          </div>
         ) : (
-          <p className="text-xs text-[#4B5563]">
-            Check in guests at the park first, then generate a private draft
-            here.
+          <p className="text-xs text-neutral-500">
+            Check in guests first, then generate a team draft here.
           </p>
         )}
       </section>
 
-      {/* 2. Repeat-Avoiding Pair / Group Generator */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
+      {/* 2. Pairings */}
+      <section className={`${CARD_CLS} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-xl font-extrabold flex items-center gap-2">
-              <Shuffle className="h-5 w-5 text-[#143B2B]" />
-              Pair &amp; Discussion Group Generator
+            <h2 className="font-display text-base font-bold text-neutral-900">
+              Pairings &amp; Small Groups
             </h2>
-            <p className="text-xs text-[#4B5563]">
-              Checks previous rounds to avoid repeated pairings.
+            <p className="text-xs text-neutral-500">
+              Automatically avoids repeating pairs from previous rounds.
             </p>
           </div>
           {latestPairing && (
             <span
-              className={`rounded-full px-3 py-1 text-xs font-mono font-bold ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                 latestPairing.isRevealed
-                  ? "bg-[#BEF264] text-[#091C14]"
-                  : "bg-[#EAE5D9] text-[#4B5563]"
+                  ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
+                  : "bg-neutral-100 text-neutral-600"
               }`}
             >
-              {latestPairing.isRevealed ? "REVEALED" : "DRAFT"}
+              {latestPairing.isRevealed ? "Revealed" : "Draft"}
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={groupSize}
-            onChange={(e) => setGroupSize(Number(e.target.value))}
-            className="min-h-10 rounded-xl bg-white border border-[#EAE5D9] px-3 text-xs font-bold"
-          >
-            <option value={2}>Pairs (2)</option>
-            <option value={3}>Trios (3)</option>
-            <option value={4}>Groups of 4</option>
-          </select>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-36">
+            <label htmlFor="pairing-group-size" className={LABEL_CLS}>
+              Group Size
+            </label>
+            <select
+              id="pairing-group-size"
+              value={groupSize}
+              onChange={(e) => setGroupSize(Number(e.target.value))}
+              className={INPUT_CLS}
+            >
+              <option value={2}>Pairs (2)</option>
+              <option value={3}>Trios (3)</option>
+              <option value={4}>Groups of 4</option>
+            </select>
+          </div>
 
-          <input
-            value={roundLabel}
-            onChange={(e) => setRoundLabel(e.target.value)}
-            placeholder="Round label (optional)"
-            className="min-h-10 rounded-xl bg-white border border-[#EAE5D9] px-3 text-xs"
-          />
+          <div className="flex-1 min-w-[180px]">
+            <label htmlFor="pairing-round-label" className={LABEL_CLS}>
+              Round Label (Optional)
+            </label>
+            <input
+              id="pairing-round-label"
+              value={roundLabel}
+              onChange={(e) => setRoundLabel(e.target.value)}
+              placeholder="e.g. Real Talk Round 1"
+              className={INPUT_CLS}
+            />
+          </div>
 
           <button
             type="button"
@@ -350,9 +378,9 @@ export function RandomiserPanel({
               });
               setRoundLabel("");
             }}
-            className="min-h-10 rounded-xl bg-[#0E2A1F] text-[#BEF264] text-xs font-bold px-3.5 disabled:opacity-40 cursor-pointer"
+            className={BTN_PRIMARY}
           >
-            New Draft Round
+            New Round
           </button>
 
           {latestPairing && (
@@ -363,7 +391,7 @@ export function RandomiserPanel({
                 onClick={() =>
                   void postRandomiser("pairings", { action: "reroll" })
                 }
-                className="min-h-10 rounded-xl bg-[#EAE5D9] text-[#111827] text-xs font-bold px-3.5 cursor-pointer"
+                className={BTN_SECONDARY}
               >
                 Reroll
               </button>
@@ -376,7 +404,9 @@ export function RandomiserPanel({
                     roundId: latestPairing.id,
                   })
                 }
-                className="min-h-10 rounded-xl bg-[#BEF264] text-[#091C14] text-xs font-extrabold px-4 cursor-pointer"
+                className={
+                  latestPairing.isRevealed ? BTN_SECONDARY : BTN_PRIMARY
+                }
               >
                 {latestPairing.isRevealed ? "Hide Round" : "Reveal Round"}
               </button>
@@ -389,16 +419,16 @@ export function RandomiserPanel({
             {latestPairing.groups.map((grp) => (
               <div
                 key={grp.groupIndex}
-                className="rounded-2xl bg-white border border-[#EAE5D9] p-3.5 space-y-1.5"
+                className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-3.5 space-y-2"
               >
-                <p className="font-mono text-[10px] uppercase text-[#4B5563]">
-                  Group #{grp.groupIndex + 1}
+                <p className="text-xs font-medium text-neutral-500">
+                  Group {grp.groupIndex + 1}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {grp.members.map((m) => (
                     <span
                       key={m.guestId}
-                      className="rounded-lg bg-[#F7F5EE] px-2.5 py-1 text-xs font-semibold"
+                      className="rounded-lg bg-white border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-900"
                     >
                       {m.displayName}
                     </span>
@@ -410,15 +440,16 @@ export function RandomiserPanel({
         )}
       </section>
 
-      {/* 3. Missions & Nicknames Drafts + Pools */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* 3. Secret Missions & Aliases */}
+      <section className={`${CARD_CLS} space-y-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-xl font-extrabold">
-              Missions &amp; Nickname Drafts
+            <h2 className="font-display text-base font-bold text-neutral-900">
+              Secret Missions &amp; Aliases
             </h2>
-            <p className="text-xs text-[#4B5563]">
-              Pre-stage drafts, lock favourites, then push to checked-in guests.
+            <p className="text-xs text-neutral-500">
+              Draft private missions and nicknames, lock favorites, then push to
+              checked-in guests.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -428,7 +459,7 @@ export function RandomiserPanel({
               onClick={() =>
                 void postRandomiser("missions", { action: "generate_drafts" })
               }
-              className="min-h-10 rounded-xl bg-[#0E2A1F] text-[#BEF264] text-xs font-bold px-3.5 cursor-pointer"
+              className={BTN_SECONDARY}
             >
               Fill Missing Drafts
             </button>
@@ -440,7 +471,7 @@ export function RandomiserPanel({
                   action: "reroll_unlocked_drafts",
                 })
               }
-              className="min-h-10 rounded-xl bg-[#EAE5D9] text-[#111827] text-xs font-bold px-3.5 cursor-pointer"
+              className={BTN_SECONDARY}
             >
               Reroll Unlocked
             </button>
@@ -450,27 +481,27 @@ export function RandomiserPanel({
               onClick={() =>
                 void postRandomiser("missions", { action: "reveal_drafts" })
               }
-              className="min-h-10 rounded-xl bg-[#BEF264] text-[#091C14] text-xs font-extrabold px-4 cursor-pointer"
+              className={BTN_PRIMARY}
             >
-              Apply Drafts to Checked-In
+              Apply to Checked-In
             </button>
           </div>
         </div>
 
-        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+        <div className="divide-y divide-neutral-100 border border-neutral-200 rounded-xl max-h-72 overflow-y-auto">
           {data.guests.map((g) => (
             <div
               key={g.id}
-              className="rounded-2xl bg-white border border-[#EAE5D9] p-3 flex items-start justify-between gap-3 text-xs"
+              className="px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs bg-white"
             >
               <div className="min-w-0 space-y-0.5">
-                <p className="font-bold">
+                <p className="font-semibold text-neutral-900">
                   {g.displayName} ·{" "}
-                  <span className="text-[#143B2B]">
+                  <span className="text-[#0E2A1F]">
                     {g.nickname || g.nicknameDraft || "Unassigned"}
                   </span>
                 </p>
-                <p className="text-[#4B5563]">
+                <p className="text-neutral-500">
                   {g.secretMission || g.secretMissionDraft || "No mission"}
                 </p>
               </div>
@@ -482,10 +513,10 @@ export function RandomiserPanel({
                     guestId: g.id,
                   })
                 }
-                className={`shrink-0 rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
+                className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer border ${
                   g.missionLocked
-                    ? "bg-[#0E2A1F] text-[#BEF264]"
-                    : "bg-[#EAE5D9] text-[#4B5563]"
+                    ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                    : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
                 }`}
               >
                 {g.missionLocked ? "Locked" : "Lock"}
@@ -494,44 +525,50 @@ export function RandomiserPanel({
           ))}
         </div>
 
-        {/* Editable Seed Pools */}
-        <div className="grid md:grid-cols-2 gap-4 pt-2">
-          <div className="rounded-2xl bg-white border border-[#EAE5D9] p-4 space-y-2.5">
-            <p className="font-display font-bold text-sm">
-              Mission Pool ({data.missionPool.length})
-            </p>
-            <div className="flex gap-2">
-              <input
-                value={newMission}
-                onChange={(e) => setNewMission(e.target.value)}
-                placeholder="Add new secret mission..."
-                className="flex-1 min-h-9 rounded-xl border border-[#EAE5D9] px-3 text-xs"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!newMission.trim()) return;
-                  await postRandomiser("missions", {
-                    action: "add_pool_item",
-                    pool: "mission",
-                    text: newMission,
-                  });
-                  setNewMission("");
-                }}
-                className="min-h-9 rounded-xl bg-[#0E2A1F] text-[#BEF264] px-3 text-xs font-bold cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
+        {/* Mission & Nickname Pools */}
+        <div className="grid md:grid-cols-2 gap-4 pt-1">
+          <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3">
+            <div>
+              <label htmlFor="new-mission-pool" className={LABEL_CLS}>
+                Mission Pool ({data.missionPool.length})
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="new-mission-pool"
+                  value={newMission}
+                  onChange={(e) => setNewMission(e.target.value)}
+                  placeholder="Add a new secret mission..."
+                  className={`${INPUT_CLS} flex-1`}
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!newMission.trim()) return;
+                    await postRandomiser("missions", {
+                      action: "add_pool_item",
+                      pool: "mission",
+                      text: newMission,
+                    });
+                    setNewMission("");
+                  }}
+                  className={BTN_PRIMARY}
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
             </div>
             <div className="space-y-1.5 max-h-40 overflow-y-auto">
               {data.missionPool.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-2 text-xs bg-[#F7F5EE] rounded-xl px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-2 text-xs bg-white border border-neutral-200 rounded-lg px-3 py-2"
                 >
-                  <span className="line-clamp-1">{item.text}</span>
+                  <span className="line-clamp-1 text-neutral-800">
+                    {item.text}
+                  </span>
                   <button
                     type="button"
+                    aria-label="Remove mission"
                     onClick={() =>
                       void postRandomiser("missions", {
                         action: "delete_pool_item",
@@ -539,7 +576,7 @@ export function RandomiserPanel({
                         itemId: item.id,
                       })
                     }
-                    className="text-red-700 shrink-0 cursor-pointer"
+                    className={`${BTN_ICON_DESTRUCTIVE} h-7 w-7 border-0`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -548,42 +585,46 @@ export function RandomiserPanel({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white border border-[#EAE5D9] p-4 space-y-2.5">
-            <p className="font-display font-bold text-sm">
-              Nickname Pool ({data.nicknamePool.length})
-            </p>
-            <div className="flex gap-2">
-              <input
-                value={newNickname}
-                onChange={(e) => setNewNickname(e.target.value)}
-                placeholder="Add new playful alias..."
-                className="flex-1 min-h-9 rounded-xl border border-[#EAE5D9] px-3 text-xs"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!newNickname.trim()) return;
-                  await postRandomiser("missions", {
-                    action: "add_pool_item",
-                    pool: "nickname",
-                    text: newNickname,
-                  });
-                  setNewNickname("");
-                }}
-                className="min-h-9 rounded-xl bg-[#0E2A1F] text-[#BEF264] px-3 text-xs font-bold cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
+          <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3">
+            <div>
+              <label htmlFor="new-nickname-pool" className={LABEL_CLS}>
+                Nickname Pool ({data.nicknamePool.length})
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="new-nickname-pool"
+                  value={newNickname}
+                  onChange={(e) => setNewNickname(e.target.value)}
+                  placeholder="Add a new nickname..."
+                  className={`${INPUT_CLS} flex-1`}
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!newNickname.trim()) return;
+                    await postRandomiser("missions", {
+                      action: "add_pool_item",
+                      pool: "nickname",
+                      text: newNickname,
+                    });
+                    setNewNickname("");
+                  }}
+                  className={BTN_PRIMARY}
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
             </div>
             <div className="space-y-1.5 max-h-40 overflow-y-auto">
               {data.nicknamePool.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-2 text-xs bg-[#F7F5EE] rounded-xl px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-2 text-xs bg-white border border-neutral-200 rounded-lg px-3 py-2"
                 >
-                  <span className="truncate">{item.text}</span>
+                  <span className="truncate text-neutral-800">{item.text}</span>
                   <button
                     type="button"
+                    aria-label="Remove nickname"
                     onClick={() =>
                       void postRandomiser("missions", {
                         action: "delete_pool_item",
@@ -591,7 +632,7 @@ export function RandomiserPanel({
                         itemId: item.id,
                       })
                     }
-                    className="text-red-700 shrink-0 cursor-pointer"
+                    className={`${BTN_ICON_DESTRUCTIVE} h-7 w-7 border-0`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -601,31 +642,6 @@ export function RandomiserPanel({
           </div>
         </div>
       </section>
-
-      {/* Assignment History */}
-      {data.assignmentHistory.length > 0 && (
-        <section className="rounded-3xl bg-[#143B2B] border border-white/10 text-[#F7F5EE] p-5 space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#BEF264]">
-            <History className="h-4 w-4" />
-            Assignment History ({data.assignmentHistory.length})
-          </div>
-          <div className="space-y-1.5 max-h-44 overflow-y-auto">
-            {data.assignmentHistory.map((h) => (
-              <div
-                key={h.id}
-                className="rounded-xl bg-[#091C14]/70 px-3 py-2 flex items-center justify-between text-xs"
-              >
-                <span className="font-semibold capitalize">
-                  {h.assignmentType} revealed by {h.createdBy}
-                </span>
-                <span className="font-mono text-[11px] text-[#F7F5EE]/65">
-                  {new Date(h.createdAt).toLocaleTimeString()}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }

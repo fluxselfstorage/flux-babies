@@ -1,15 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --forest-950: #071610;
-  --forest-900: #0b2118;
-  --forest-850: #0e2a1f;
-  --forest-800: #143b2b;
-  --lime-300: #c8f558;
-  --lime-400: #bef264;
-  --paper-50: #f7f5ee;
-  --paper-100: #f4f0e6;
-  --paper-200: #e5dfd0;
+  --canvas: #f4f5f6;
+  --surface: #ffffff;
+  --border: #e5e7eb;
+  --brand-950: #091d15;
+  --brand-900: #0e2a1f;
+  --brand-800: #163c2d;
+  --brand-accent: #10b981;
   --ink-900: #111827;
   --ink-600: #4b5563;
 }
@@ -23,6 +21,8 @@
 html,
 body {
   overscroll-behavior-y: contain;
+  background-color: #f4f5f6;
+  color: #111827;
 }
 
 .font-display {
@@ -30,7 +30,7 @@ body {
 }
 
 .safe-bottom-pad {
-  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
 }
 
 .no-scrollbar {
@@ -42,13 +42,7 @@ body {
   display: none;
 }
 
-/* Subtle 3% editorial film/paper grain for matte dark forest surfaces */
-.forest-grain {
-  background-color: #0b2118;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
-}
-
-/* 3D Card Flip helpers for Press-and-Hold Classified Mission */
+/* 3D Card Flip helpers for Press-and-Hold Secret Mission */
 .perspective-1000 {
   perspective: 1100px;
 }
@@ -66,42 +60,21 @@ body {
   transform: rotateY(180deg);
 }
 
-/* Calm ambient radial breath for Screen-Down Swiss Poster */
+/* Calm ambient radial breath for Phones Down Overlay */
 @keyframes poster-breath {
   0%,
   100% {
     transform: scale(1);
-    opacity: 0.24;
+    opacity: 0.16;
   }
   50% {
-    transform: scale(1.08);
-    opacity: 0.42;
+    transform: scale(1.06);
+    opacity: 0.3;
   }
 }
 
 .poster-ambient-ring {
   animation: poster-breath 6.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-@keyframes editorial-marquee {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-.animate-editorial-marquee {
-  display: flex;
-  width: max-content;
-  animation: editorial-marquee 26s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-editorial-marquee {
-    animation-play-state: paused;
-  }
 }
 
 @media print {

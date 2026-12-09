@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 
 interface TimeParts {
   days: number;
@@ -25,10 +24,10 @@ function calcTimeLeft(targetIso: string): TimeParts {
 
 export function CountdownCard({
   targetDate,
-  compact = false,
+  variant = "hero",
 }: {
   targetDate: string;
-  compact?: boolean;
+  variant?: "hero" | "standalone";
 }) {
   const [time, setTime] = useState<TimeParts | null>(null);
 
@@ -47,15 +46,11 @@ export function CountdownCard({
 
   if (time?.isPast) {
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="rounded-2xl bg-[#BEF264]/15 border border-[#BEF264]/40 px-4 py-3 text-center"
-      >
-        <span className="font-mono text-xs uppercase tracking-widest text-[#BEF264]">
+      <div className="rounded-xl bg-white/10 px-3.5 py-2.5 text-center">
+        <span className="text-xs font-semibold text-emerald-300">
           It&apos;s Picnic Day · Live at Ndubuisi Kanu Park
         </span>
-      </motion.div>
+      </div>
     );
   }
 
@@ -66,32 +61,37 @@ export function CountdownCard({
     { label: "Sec", value: time ? String(time.seconds).padStart(2, "0") : "--" },
   ];
 
+  if (variant === "standalone") {
+    return (
+      <div className="grid grid-cols-4 gap-2 rounded-2xl bg-[#0E2A1F] p-3">
+        {cells.map((c) => (
+          <div
+            key={c.label}
+            className="flex flex-col items-center justify-center rounded-xl bg-white/8 py-2"
+          >
+            <span className="font-mono text-xl font-bold text-white tabular-nums">
+              {c.value}
+            </span>
+            <span className="text-[10px] font-medium text-white/60 mt-0.5">
+              {c.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={`grid grid-cols-4 gap-2 ${
-        compact ? "p-3" : "p-4"
-      } rounded-2xl bg-[#091C14] border border-white/15`}
-    >
+    <div className="grid grid-cols-4 gap-2">
       {cells.map((c) => (
         <div
           key={c.label}
-          className="flex flex-col items-center justify-center rounded-xl bg-[#143B2B] py-2.5 overflow-hidden"
+          className="flex flex-col items-center justify-center rounded-xl bg-white/10 py-2"
         >
-          <div className="relative h-7 sm:h-8 w-full flex items-center justify-center overflow-hidden">
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
-                key={c.value}
-                initial={{ y: 14, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: -14, opacity: 0 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="font-mono text-xl sm:text-2xl font-bold text-[#C8F558] tabular-nums"
-              >
-                {c.value}
-              </motion.span>
-            </AnimatePresence>
-          </div>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#F4F0E6]/70 mt-0.5">
+          <span className="font-mono text-lg sm:text-xl font-bold text-white tabular-nums leading-tight">
+            {c.value}
+          </span>
+          <span className="text-[10px] font-medium text-white/65 mt-0.5">
             {c.label}
           </span>
         </div>

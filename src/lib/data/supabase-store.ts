@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth/crypto";
 import {
   assignUniquePoolDrafts,
+  dealImpostors,
   dealMafiaRoles,
   findSmallestTeamId,
   generateBalancedTeams,
@@ -2116,6 +2117,15 @@ export class SupabaseRepository implements EventRepository {
           : null;
       const roles =
         game.slug === "mafia" ? dealMafiaRoles(bundle.guests) : undefined;
+      const startVisiblePrompts = game.prompts.filter(
+        (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
+      );
+      const impostorTopic =
+        game.slug === "impostor"
+          ? startVisiblePrompts[0]?.text ?? game.prompts[0]?.text
+          : undefined;
+      const impostorIds =
+        game.slug === "impostor" ? dealImpostors(bundle.guests) : undefined;
 
       const roundState: GameRoundState = {
         promptIndex: 0,
@@ -2133,6 +2143,8 @@ export class SupabaseRepository implements EventRepository {
         isRevealed: false,
         responses: {},
         rolesByGuestId: roles,
+        impostorTopic,
+        impostorIds,
       };
       await this.db.from("game_sessions").insert({
         event_id: eventId,
@@ -2175,6 +2187,14 @@ export class SupabaseRepository implements EventRepository {
         game?.slug === "who_dropped_track"
           ? pickWhoDroppedTrack(bundle.songs, session.roundState.trackSongId)
           : null;
+      const nextImpostorTopic =
+        game?.slug === "impostor"
+          ? visiblePrompts[nextIdx]?.text ?? game.prompts[nextIdx]?.text
+          : session.roundState.impostorTopic;
+      const nextImpostorIds =
+        game?.slug === "impostor"
+          ? dealImpostors(bundle.guests)
+          : session.roundState.impostorIds;
       nextState = {
         ...nextState,
         promptIndex: nextIdx,
@@ -2190,12 +2210,18 @@ export class SupabaseRepository implements EventRepository {
         trackSpotifyTrackId: wdt?.spotifyTrackId,
         trackArtworkUrl: wdt?.artworkUrl,
         trackSubmitterId: wdt?.submitterGuestId,
+        impostorTopic: nextImpostorTopic,
+        impostorIds: nextImpostorIds,
         correctChoice: undefined,
         isRevealed: false,
         responses: {},
       };
     } else if (input.action === "edit_prompt") {
-      nextState.customPromptText = input.customPromptText.trim();
+      if (game?.slug === "impostor") {
+        nextState.impostorTopic = input.customPromptText.trim();
+      } else {
+        nextState.customPromptText = input.customPromptText.trim();
+      }
       if (input.customOptionA !== undefined)
         nextState.customOptionA = input.customOptionA.trim();
       if (input.customOptionB !== undefined)
@@ -2215,7 +2241,25 @@ export class SupabaseRepository implements EventRepository {
           : game?.slug === "who_dropped_track"
           ? session.roundState.trackSubmitterId
           : undefined);
-      if (input.autoAwardPoints && winningAnswer) {
+      if (
+        input.autoAwardPoints &&
+        game?.slug === "impostor" &&
+        session.roundState.impostorIds?.length
+      ) {
+        const impostorSet = new Set(session.roundState.impostorIds);
+        const rows = Object.entries(session.roundState.responses)
+          .filter(([gId, resp]) => !impostorSet.has(gId) && impostorSet.has(resp))
+          .map(([gId]) => ({
+            event_id: eventId,
+            session_id: session.id,
+            guest_id: gId,
+            points: 10,
+            note: "Impostor spotted",
+          }));
+        if (rows.length > 0) {
+          await this.db.from("game_scores").insert(rows);
+        }
+      } else if (input.autoAwardPoints && winningAnswer) {
         const rows = Object.entries(session.roundState.responses)
           .filter(([, resp]) => resp === winningAnswer)
           .map(([gId]) => ({
@@ -2239,8 +2283,15 @@ export class SupabaseRepository implements EventRepository {
     } else if (input.action === "hide_round") {
       nextState.isRevealed = false;
     } else if (input.action === "deal_roles") {
-      nextState.rolesByGuestId = dealMafiaRoles(bundle.guests);
-      await this.logActivity(eventId, "admin", adminName, "mafia_roles_dealt");
+      if (game?.slug === "impostor") {
+        nextState.impostorIds = dealImpostors(bundle.guests);
+        nextState.responses = {};
+        nextState.isRevealed = false;
+        await this.logActivity(eventId, "admin", adminName, "impostors_dealt");
+      } else {
+        nextState.rolesByGuestId = dealMafiaRoles(bundle.guests);
+        await this.logActivity(eventId, "admin", adminName, "mafia_roles_dealt");
+      }
     } else if (input.action === "complete") {
       await this.db
         .from("game_sessions")

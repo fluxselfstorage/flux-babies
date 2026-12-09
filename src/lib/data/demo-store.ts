@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth/crypto";
 import {
   assignUniquePoolDrafts,
+  dealImpostors,
   dealMafiaRoles,
   DEFAULT_TEAM_COLORS,
   DEFAULT_TEAM_NAMES,
@@ -1661,6 +1662,15 @@ export class DemoFileRepository implements EventRepository {
           : null;
       const roles =
         game.slug === "mafia" ? dealMafiaRoles(state.guests) : undefined;
+      const startVisiblePrompts = game.prompts.filter(
+        (p) => state.event.includeSpicyPrompts || p.tag !== "spicy"
+      );
+      const impostorTopic =
+        game.slug === "impostor"
+          ? startVisiblePrompts[0]?.text ?? game.prompts[0]?.text
+          : undefined;
+      const impostorIds =
+        game.slug === "impostor" ? dealImpostors(state.guests) : undefined;
 
       state.gameSessions.unshift({
         id: crypto.randomUUID(),
@@ -1684,6 +1694,8 @@ export class DemoFileRepository implements EventRepository {
           isRevealed: false,
           responses: {},
           rolesByGuestId: roles,
+          impostorTopic,
+          impostorIds,
         },
         startedAt: now,
         endedAt: null,
@@ -1721,6 +1733,14 @@ export class DemoFileRepository implements EventRepository {
           game?.slug === "who_dropped_track"
             ? pickWhoDroppedTrack(state.songs, session.roundState.trackSongId)
             : null;
+        const nextImpostorTopic =
+          game?.slug === "impostor"
+            ? visiblePrompts[nextIdx]?.text ?? game.prompts[nextIdx]?.text
+            : session.roundState.impostorTopic;
+        const nextImpostorIds =
+          game?.slug === "impostor"
+            ? dealImpostors(state.guests)
+            : session.roundState.impostorIds;
 
         session.roundState = {
           ...session.roundState,
@@ -1737,12 +1757,18 @@ export class DemoFileRepository implements EventRepository {
           trackSpotifyTrackId: wdt?.spotifyTrackId,
           trackArtworkUrl: wdt?.artworkUrl,
           trackSubmitterId: wdt?.submitterGuestId,
+          impostorTopic: nextImpostorTopic,
+          impostorIds: nextImpostorIds,
           correctChoice: undefined,
           isRevealed: false,
           responses: {},
         };
       } else if (input.action === "edit_prompt") {
-        session.roundState.customPromptText = input.customPromptText.trim();
+        if (game?.slug === "impostor") {
+          session.roundState.impostorTopic = input.customPromptText.trim();
+        } else {
+          session.roundState.customPromptText = input.customPromptText.trim();
+        }
         if (input.customOptionA !== undefined) {
           session.roundState.customOptionA = input.customOptionA.trim();
         }
@@ -1767,7 +1793,29 @@ export class DemoFileRepository implements EventRepository {
             ? session.roundState.trackSubmitterId
             : undefined);
 
-        if (input.autoAwardPoints && winningAnswer) {
+        if (
+          input.autoAwardPoints &&
+          game?.slug === "impostor" &&
+          session.roundState.impostorIds?.length
+        ) {
+          const impostorSet = new Set(session.roundState.impostorIds);
+          for (const [gId, resp] of Object.entries(
+            session.roundState.responses
+          )) {
+            if (!impostorSet.has(gId) && impostorSet.has(resp)) {
+              state.gameScores.push({
+                id: crypto.randomUUID(),
+                eventId: state.event.id,
+                sessionId: session.id,
+                teamId: null,
+                guestId: gId,
+                points: 10,
+                note: "Impostor spotted",
+                createdAt: now,
+              });
+            }
+          }
+        } else if (input.autoAwardPoints && winningAnswer) {
           for (const [gId, resp] of Object.entries(
             session.roundState.responses
           )) {
@@ -1791,8 +1839,15 @@ export class DemoFileRepository implements EventRepository {
       } else if (input.action === "hide_round") {
         session.roundState.isRevealed = false;
       } else if (input.action === "deal_roles") {
-        session.roundState.rolesByGuestId = dealMafiaRoles(state.guests);
-        logActivity(state, "admin", adminName, "mafia_roles_dealt");
+        if (game?.slug === "impostor") {
+          session.roundState.impostorIds = dealImpostors(state.guests);
+          session.roundState.responses = {};
+          session.roundState.isRevealed = false;
+          logActivity(state, "admin", adminName, "impostors_dealt");
+        } else {
+          session.roundState.rolesByGuestId = dealMafiaRoles(state.guests);
+          logActivity(state, "admin", adminName, "mafia_roles_dealt");
+        }
       } else if (input.action === "complete") {
         session.status = "completed";
         session.endedAt = now;

@@ -28,7 +28,7 @@ export default function HomePage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0E2A1F] text-[#BEF264] flex items-center justify-center font-mono text-xs uppercase tracking-widest">
+        <div className="min-h-screen bg-[#F4F5F6] text-[#0E2A1F] flex items-center justify-center text-sm font-medium">
           Loading Flux Babies...
         </div>
       }

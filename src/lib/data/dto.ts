@@ -431,15 +431,18 @@ function toGamePublicDTO(
   game: GameRecord,
   includeSpicyPrompts: boolean
 ): GamePublicDTO {
-  const filteredPrompts = game.prompts
-    .filter((p) => includeSpicyPrompts || p.tag !== "spicy")
-    .map((p) => ({
-      id: p.id,
-      text: p.text,
-      optionA: p.optionA,
-      optionB: p.optionB,
-      tag: p.tag,
-    }));
+  const filteredPrompts =
+    game.slug === "impostor"
+      ? [] // Never expose Impostor word bank in guest DTO
+      : game.prompts
+          .filter((p) => includeSpicyPrompts || p.tag !== "spicy")
+          .map((p) => ({
+            id: p.id,
+            text: p.text,
+            optionA: p.optionA,
+            optionB: p.optionB,
+            tag: p.tag,
+          }));
 
   return {
     id: game.id,
@@ -495,6 +498,17 @@ export function sanitizeActiveGameDTO(params: {
       optionA: undefined,
       optionB: undefined,
       tag: "connection",
+    };
+  }
+
+  if (game.slug === "impostor") {
+    // NEVER leak the secret topic word via currentPrompt (Impostors must not see it!)
+    currentPrompt = {
+      id: `imp-${safeIdx}`,
+      text: "Peek at your private card, give a 1-word clue offline, then vote out the Impostor.",
+      optionA: undefined,
+      optionB: undefined,
+      tag: "fun",
     };
   }
 
@@ -561,6 +575,31 @@ export function sanitizeActiveGameDTO(params: {
         : null
       : undefined;
 
+  const impostorIds = rs.impostorIds ?? [];
+  const impostorCard =
+    game.slug === "impostor"
+      ? impostorIds.length > 0
+        ? impostorIds.includes(currentGuestId)
+          ? { isImpostor: true, word: null }
+          : {
+              isImpostor: false,
+              word: rs.impostorTopic ?? basePrompt?.text ?? null,
+            }
+        : null
+      : undefined;
+
+  const revealedImpostorNames =
+    isRevealed && game.slug === "impostor"
+      ? impostorIds
+          .map((id) => guestsById.get(id)?.displayName)
+          .filter((name): name is string => Boolean(name))
+      : undefined;
+
+  const revealedImpostorTopic =
+    isRevealed && game.slug === "impostor"
+      ? rs.impostorTopic ?? basePrompt?.text ?? undefined
+      : undefined;
+
   return {
     sessionId: session.id,
     game: publicGame,
@@ -581,9 +620,12 @@ export function sanitizeActiveGameDTO(params: {
     ...(isRevealed && rs.correctChoice
       ? { revealedCorrectChoice: rs.correctChoice }
       : {}),
+    ...(revealedImpostorNames !== undefined ? { revealedImpostorNames } : {}),
+    ...(revealedImpostorTopic !== undefined ? { revealedImpostorTopic } : {}),
     ...(game.slug === "mafia"
       ? { mySecretRole: rs.rolesByGuestId?.[currentGuestId] ?? null }
       : {}),
+    ...(impostorCard !== undefined ? { impostorCard } : {}),
   };
 }
 

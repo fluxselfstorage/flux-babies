@@ -411,6 +411,8 @@ export interface GameRoundState {
   isRevealed: boolean;
   responses: Record<string, string>; // guestId -> choice
   rolesByGuestId?: Record<string, MafiaRole>;
+  impostorTopic?: string;
+  impostorIds?: string[];
 }
 
 export interface GameSessionRecord {
@@ -521,8 +523,15 @@ export interface ActiveGamePublicDTO {
   tally?: Array<{ key: string; label: string; count: number }>;
   revealedAuthorName?: string | null;
   revealedCorrectChoice?: string | null;
+  revealedImpostorNames?: string[];
+  revealedImpostorTopic?: string;
   // Private Mafia role ONLY for the current guest:
   mySecretRole?: MafiaRole | null;
+  // Private Impostor card ONLY for the current guest:
+  impostorCard?: {
+    isImpostor: boolean;
+    word: string | null;
+  } | null;
 }
 
 export interface PollPublicDTO {

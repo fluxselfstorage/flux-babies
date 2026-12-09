@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Award,
-  BarChart3,
-  Eye,
-  EyeOff,
-  Plus,
-  Trash2,
-  Trophy,
-} from "lucide-react";
+import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import type { AdminDashboardDTO } from "@/lib/types";
+import {
+  BTN_ICON_DESTRUCTIVE,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_CLS,
+  INPUT_CLS,
+  LABEL_CLS,
+  TEXTAREA_CLS,
+  ToggleSwitch,
+} from "@/components/admin/AdminUi";
 
 export function PollsAwardsPanel({
   data,
@@ -88,253 +90,290 @@ export function PollsAwardsPanel({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* 1. Live Polls */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
+      <section className={`${CARD_CLS} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="h-5 w-5 text-[#143B2B]" />
-            <h2 className="font-display text-xl font-extrabold">
-              Polls &amp; Quick Votes
+          <div>
+            <h2 className="font-display text-base font-bold text-neutral-900">
+              Live Polls
             </h2>
+            <p className="text-xs text-neutral-500">
+              Run quick group votes and reveal results when ready.
+            </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => {
                 setQuestion("Vote for the next game:");
                 setOptionsText(
-                  "Who's Most Likely To\nCharades\nMafia / Werewolf"
+                  "Impostor (Undercover)\nWho's Most Likely To\nCharades"
                 );
               }}
-              className="rounded-xl bg-[#EAE5D9] px-3 py-1.5 text-xs font-bold cursor-pointer"
+              className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
             >
-              Preset: Next Game
+              Template: Next Game
             </button>
             <button
               type="button"
               onClick={() => {
-                setQuestion("Best Team Performance of that round?");
+                setQuestion("Best team performance this round?");
                 setOptionsText(
                   data.teams.map((t) => t.name).join("\n") ||
                     "Team Agbado\nTeam Palm Wine"
                 );
               }}
-              className="rounded-xl bg-[#EAE5D9] px-3 py-1.5 text-xs font-bold cursor-pointer"
+              className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
             >
-              Preset: Best Team
+              Template: Best Team
             </button>
           </div>
         </div>
 
         <form onSubmit={handleCreatePoll} className="space-y-3">
-          <input
-            required
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Poll question..."
-            className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-          />
-          <textarea
-            required
-            rows={3}
-            value={optionsText}
-            onChange={(e) => setOptionsText(e.target.value)}
-            placeholder="Options (one per line or comma-separated)"
-            className="w-full rounded-2xl bg-white border border-[#EAE5D9] p-3 text-sm"
-          />
+          <div>
+            <label htmlFor="poll-question" className={LABEL_CLS}>
+              Question
+            </label>
+            <input
+              id="poll-question"
+              required
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="e.g. What should we play next?"
+              className={INPUT_CLS}
+            />
+          </div>
+          <div>
+            <label htmlFor="poll-options" className={LABEL_CLS}>
+              Options (one per line or comma-separated)
+            </label>
+            <textarea
+              id="poll-options"
+              required
+              rows={3}
+              value={optionsText}
+              onChange={(e) => setOptionsText(e.target.value)}
+              placeholder={"Option 1\nOption 2\nOption 3"}
+              className={TEXTAREA_CLS}
+            />
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#4B5563] cursor-pointer">
+            <label
+              htmlFor="poll-hide-results"
+              className="flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer"
+            >
               <input
+                id="poll-hide-results"
                 type="checkbox"
                 checked={hideUntilClosed}
                 onChange={(e) => setHideUntilClosed(e.target.checked)}
-                className="h-4 w-4 accent-[#0E2A1F]"
+                className="h-4 w-4 accent-[#0E2A1F] rounded"
               />
-              Hide results until revealed
+              Keep results hidden until revealed
             </label>
-            <button
-              type="submit"
-              disabled={busy}
-              className="min-h-11 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-xs px-5 inline-flex items-center gap-1.5 cursor-pointer"
-            >
+            <button type="submit" disabled={busy} className={BTN_PRIMARY}>
               <Plus className="h-4 w-4" />
-              Launch Live Poll
+              Create Poll
             </button>
           </div>
         </form>
 
-        <div className="space-y-3 pt-2">
-          {data.polls.map((poll) => (
-            <div
-              key={poll.id}
-              className="rounded-2xl bg-white border border-[#EAE5D9] p-4 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-mono text-[10px] uppercase font-bold bg-[#EAE5D9] px-2 py-0.5 rounded mr-2">
-                    {poll.status}
-                  </span>
-                  <span className="font-mono text-xs text-[#4B5563]">
-                    {poll.totalVotes} votes
-                  </span>
-                  <p className="font-display font-bold text-base mt-1">
-                    {poll.question}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {poll.status !== "open" && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch(`/api/admin/polls/${poll.id}`, {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ action: "open" }),
-                        });
-                        await onRefresh();
-                      }}
-                      className="min-h-9 rounded-xl bg-[#BEF264] text-[#091C14] px-3 text-xs font-bold cursor-pointer"
-                    >
-                      Open
-                    </button>
-                  )}
-                  {poll.status === "open" && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch(`/api/admin/polls/${poll.id}`, {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ action: "close" }),
-                        });
-                        await onRefresh();
-                      }}
-                      className="min-h-9 rounded-xl bg-[#EAE5D9] px-3 text-xs font-bold cursor-pointer"
-                    >
-                      Close
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch(`/api/admin/polls/${poll.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: poll.resultsRevealed
-                            ? "hide_results"
-                            : "reveal_results",
-                        }),
-                      });
-                      await onRefresh();
-                    }}
-                    className="min-h-9 rounded-xl bg-[#0E2A1F] text-[#BEF264] px-3 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    {poll.resultsRevealed ? (
-                      <>
-                        <EyeOff className="h-3.5 w-3.5" /> Hide Results
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="h-3.5 w-3.5" /> Reveal Results
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch(`/api/admin/polls/${poll.id}`, {
-                        method: "DELETE",
-                      });
-                      await onRefresh();
-                    }}
-                    className="h-9 w-9 rounded-xl bg-red-50 text-red-700 flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-1.5 text-xs">
-                {poll.options.map((o) => (
-                  <div
-                    key={o.id}
-                    className="rounded-xl bg-[#F7F5EE] px-3 py-2 flex items-center justify-between"
-                  >
-                    <span>{o.label}</span>
-                    <span className="font-mono font-bold">{o.voteCount}</span>
+        {data.polls.length > 0 && (
+          <div className="space-y-3 border-t border-neutral-100 pt-4">
+            {data.polls.map((poll) => (
+              <div
+                key={poll.id}
+                className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-white border border-neutral-200 px-2 py-0.5 text-[11px] font-medium capitalize text-neutral-700">
+                        {poll.status}
+                      </span>
+                      <span className="text-xs text-neutral-500">
+                        {poll.totalVotes} votes
+                      </span>
+                    </div>
+                    <p className="font-semibold text-sm text-neutral-900 mt-1">
+                      {poll.question}
+                    </p>
                   </div>
-                ))}
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {poll.status !== "open" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await fetch(`/api/admin/polls/${poll.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "open" }),
+                          });
+                          await onRefresh();
+                        }}
+                        className={`${BTN_PRIMARY} h-9 px-3 text-xs`}
+                      >
+                        Open
+                      </button>
+                    )}
+                    {poll.status === "open" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await fetch(`/api/admin/polls/${poll.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "close" }),
+                          });
+                          await onRefresh();
+                        }}
+                        className={`${BTN_SECONDARY} h-9 px-3 text-xs`}
+                      >
+                        Close
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch(`/api/admin/polls/${poll.id}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: poll.resultsRevealed
+                              ? "hide_results"
+                              : "reveal_results",
+                          }),
+                        });
+                        await onRefresh();
+                      }}
+                      className={`${
+                        poll.resultsRevealed ? BTN_SECONDARY : BTN_PRIMARY
+                      } h-9 px-3 text-xs`}
+                    >
+                      {poll.resultsRevealed ? (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" /> Hide
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3.5 w-3.5" /> Reveal
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete poll"
+                      onClick={async () => {
+                        await fetch(`/api/admin/polls/${poll.id}`, {
+                          method: "DELETE",
+                        });
+                        await onRefresh();
+                      }}
+                      className={BTN_ICON_DESTRUCTIVE}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-1.5 text-xs">
+                  {poll.options.map((o) => (
+                    <div
+                      key={o.id}
+                      className="rounded-lg bg-white border border-neutral-200 px-3 py-2 flex items-center justify-between"
+                    >
+                      <span className="text-neutral-800">{o.label}</span>
+                      <span className="font-mono font-semibold text-neutral-900">
+                        {o.voteCount}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* 2. Scoreboard & Manual Scoring */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Trophy className="h-5 w-5 text-[#143B2B]" />
-          <h2 className="font-display text-xl font-extrabold">
-            Leaderboard &amp; Manual Scoring
+      {/* 2. Leaderboard & Manual Scoring */}
+      <section className={`${CARD_CLS} space-y-4`}>
+        <div>
+          <h2 className="font-display text-base font-bold text-neutral-900">
+            Leaderboard &amp; Points
           </h2>
+          <p className="text-xs text-neutral-500">
+            Award bonus points to any team or guest.
+          </p>
         </div>
 
-        <form onSubmit={handleAddScore} className="grid sm:grid-cols-4 gap-2.5">
-          <select
-            required
-            value={scoreTarget}
-            onChange={(e) => setScoreTarget(e.target.value)}
-            className="min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3 text-xs font-semibold"
-          >
-            <option value="team:">Pick Team or Guest...</option>
-            {data.teams.map((t) => (
-              <option key={t.id} value={`team:${t.id}`}>
-                Team: {t.name}
-              </option>
-            ))}
-            {data.guests.map((g) => (
-              <option key={g.id} value={`guest:${g.id}`}>
-                Guest: {g.displayName}
-              </option>
-            ))}
-          </select>
+        <form onSubmit={handleAddScore} className="grid sm:grid-cols-4 gap-3 items-end">
+          <div>
+            <label htmlFor="score-target-select" className={LABEL_CLS}>
+              Team or Guest
+            </label>
+            <select
+              id="score-target-select"
+              required
+              value={scoreTarget}
+              onChange={(e) => setScoreTarget(e.target.value)}
+              className={INPUT_CLS}
+            >
+              <option value="team:">Pick Team or Guest...</option>
+              {data.teams.map((t) => (
+                <option key={t.id} value={`team:${t.id}`}>
+                  Team: {t.name}
+                </option>
+              ))}
+              {data.guests.map((g) => (
+                <option key={g.id} value={`guest:${g.id}`}>
+                  Guest: {g.displayName}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <input
-            type="number"
-            required
-            value={points}
-            onChange={(e) => setPoints(e.target.value)}
-            placeholder="Points"
-            className="min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3 text-xs font-mono font-bold"
-          />
+          <div>
+            <label htmlFor="score-points-input" className={LABEL_CLS}>
+              Points
+            </label>
+            <input
+              id="score-points-input"
+              type="number"
+              required
+              value={points}
+              onChange={(e) => setPoints(e.target.value)}
+              className={`${INPUT_CLS} font-mono`}
+            />
+          </div>
 
-          <input
-            required
-            value={scoreNote}
-            onChange={(e) => setScoreNote(e.target.value)}
-            placeholder="Reason (e.g. Won Charades)"
-            className="min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3 text-xs"
-          />
+          <div>
+            <label htmlFor="score-reason-input" className={LABEL_CLS}>
+              Reason
+            </label>
+            <input
+              id="score-reason-input"
+              required
+              value={scoreNote}
+              onChange={(e) => setScoreNote(e.target.value)}
+              placeholder="e.g. Won Charades"
+              className={INPUT_CLS}
+            />
+          </div>
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="min-h-11 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-xs px-4 cursor-pointer"
-          >
+          <button type="submit" disabled={busy} className={BTN_PRIMARY}>
             Award Points
           </button>
         </form>
 
-        {/* Current Team Totals */}
         {data.leaderboard.teams.length > 0 && (
           <div className="grid sm:grid-cols-2 gap-2.5">
             {data.leaderboard.teams.map((t) => (
               <div
                 key={t.teamId}
-                className="rounded-2xl bg-white border border-[#EAE5D9] px-4 py-3 flex items-center justify-between text-sm font-bold"
+                className="rounded-xl bg-[#F4F5F6] border border-neutral-200 px-4 py-3 flex items-center justify-between text-sm font-semibold"
               >
                 <span>{t.name}</span>
                 <span className="font-mono text-[#0E2A1F]">{t.points} pts</span>
@@ -343,30 +382,31 @@ export function PollsAwardsPanel({
           </div>
         )}
 
-        {/* Score History */}
         {data.scores.length > 0 && (
           <div className="space-y-1.5 max-h-52 overflow-y-auto">
             {data.scores.map((sc) => (
               <div
                 key={sc.id}
-                className="rounded-xl bg-white border border-[#EAE5D9] px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-lg bg-[#F4F5F6] px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <span>
-                  <strong>{sc.targetName}</strong> ·{" "}
-                  <span className="font-mono font-bold">
+                  <strong className="text-neutral-900">{sc.targetName}</strong>{" "}
+                  ·{" "}
+                  <span className="font-mono font-semibold text-[#0E2A1F]">
                     {sc.points > 0 ? `+${sc.points}` : sc.points} pts
                   </span>{" "}
                   — {sc.note}
                 </span>
                 <button
                   type="button"
+                  aria-label="Delete score"
                   onClick={async () => {
                     await fetch(`/api/admin/scores/${sc.id}`, {
                       method: "DELETE",
                     });
                     await onRefresh();
                   }}
-                  className="text-red-700 cursor-pointer"
+                  className="text-neutral-400 hover:text-red-600 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -376,58 +416,50 @@ export function PollsAwardsPanel({
         )}
       </section>
 
-      {/* 3. End-of-Day Awards */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Award className="h-5 w-5 text-[#143B2B]" />
-            <h2 className="font-display text-xl font-extrabold">
-              Flux Babies Awards ({data.awards.length})
+      {/* 3. Picnic Awards */}
+      <section className={`${CARD_CLS} space-y-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-base font-bold text-neutral-900">
+              Awards ({data.awards.length})
             </h2>
+            <p className="text-xs text-neutral-500">
+              Open guest voting and reveal winners at the end of the picnic.
+            </p>
           </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              if (!data.awards[0]) return;
+              await fetch(`/api/admin/awards/${data.awards[0].id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "reveal_all" }),
+              });
+              await onRefresh();
+            }}
+            className={BTN_PRIMARY}
+          >
+            Reveal All Winners
+          </button>
+        </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                await fetch("/api/admin/event", {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    awardsVotingOpen: !data.event.awardsVotingOpen,
-                  }),
-                });
-                await onRefresh();
-              }}
-              className={`min-h-10 rounded-xl px-3.5 text-xs font-bold cursor-pointer ${
-                data.event.awardsVotingOpen
-                  ? "bg-[#BEF264] text-[#091C14]"
-                  : "bg-[#EAE5D9] text-[#111827]"
-              }`}
-            >
-              {data.event.awardsVotingOpen
-                ? "Awards Voting: OPEN"
-                : "Open Awards Voting"}
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                if (!data.awards[0]) return;
-                await fetch(`/api/admin/awards/${data.awards[0].id}`, {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ action: "reveal_all" }),
-                });
-                await onRefresh();
-              }}
-              className="min-h-10 rounded-xl bg-[#0E2A1F] text-[#BEF264] px-4 text-xs font-bold cursor-pointer"
-            >
-              Reveal All Winners
-            </button>
-          </div>
+        <div className="border-y border-neutral-100">
+          <ToggleSwitch
+            label="Awards Voting Open"
+            description="Let guests vote for each award category in the More tab."
+            checked={data.event.awardsVotingOpen}
+            disabled={busy}
+            onChange={async (next) => {
+              await fetch("/api/admin/event", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ awardsVotingOpen: next }),
+              });
+              await onRefresh();
+            }}
+          />
         </div>
 
         {/* Add Custom Award */}
@@ -447,106 +479,117 @@ export function PollsAwardsPanel({
             setAwardDesc("");
             await onRefresh();
           }}
-          className="grid sm:grid-cols-3 gap-2"
+          className="grid sm:grid-cols-3 gap-3 items-end"
         >
-          <input
-            required
-            value={awardTitle}
-            onChange={(e) => setAwardTitle(e.target.value)}
-            placeholder="Custom award title..."
-            className="min-h-10 rounded-xl bg-white border border-[#EAE5D9] px-3 text-xs"
-          />
-          <input
-            value={awardDesc}
-            onChange={(e) => setAwardDesc(e.target.value)}
-            placeholder="Short description..."
-            className="min-h-10 rounded-xl bg-white border border-[#EAE5D9] px-3 text-xs"
-          />
-          <button
-            type="submit"
-            className="min-h-10 rounded-xl bg-[#EAE5D9] text-[#111827] font-bold text-xs cursor-pointer"
-          >
-            + Add Award Category
+          <div>
+            <label htmlFor="award-new-title" className={LABEL_CLS}>
+              New Award Title
+            </label>
+            <input
+              id="award-new-title"
+              required
+              value={awardTitle}
+              onChange={(e) => setAwardTitle(e.target.value)}
+              placeholder="e.g. Best Dressed"
+              className={INPUT_CLS}
+            />
+          </div>
+          <div>
+            <label htmlFor="award-new-desc" className={LABEL_CLS}>
+              Short Description
+            </label>
+            <input
+              id="award-new-desc"
+              value={awardDesc}
+              onChange={(e) => setAwardDesc(e.target.value)}
+              placeholder="e.g. Showed up ready for a shoot"
+              className={INPUT_CLS}
+            />
+          </div>
+          <button type="submit" className={BTN_SECONDARY}>
+            <Plus className="h-4 w-4" />
+            Add Award
           </button>
         </form>
 
-        <div className="space-y-2.5">
+        <div className="divide-y divide-neutral-100 border-t border-neutral-100">
           {data.awards.map((award) => (
             <div
               key={award.id}
-              className="rounded-2xl bg-white border border-[#EAE5D9] p-4 space-y-2.5"
+              className="py-3.5 flex flex-wrap items-center justify-between gap-3"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h4 className="font-display font-bold text-sm">
-                    {award.title}
-                  </h4>
-                  <p className="text-xs text-[#4B5563]">
-                    {award.description} · {award.totalVotes} vote(s)
-                    {award.topNominees[0]
-                      ? ` · Leader: ${award.topNominees[0].displayName} (${award.topNominees[0].votes})`
-                      : ""}
-                  </p>
-                </div>
+              <div className="min-w-0">
+                <h4 className="font-semibold text-sm text-neutral-900">
+                  {award.title}
+                </h4>
+                <p className="text-xs text-neutral-500">
+                  {award.description} · {award.totalVotes} vote(s)
+                  {award.topNominees[0]
+                    ? ` · Leader: ${award.topNominees[0].displayName} (${award.topNominees[0].votes})`
+                    : ""}
+                </p>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <select
-                    value={award.winnerGuestId ?? ""}
-                    onChange={async (e) => {
-                      await fetch(`/api/admin/awards/${award.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: "set_winner",
-                          guestId: e.target.value || null,
-                        }),
-                      });
-                      await onRefresh();
-                    }}
-                    className="min-h-9 rounded-xl bg-[#F7F5EE] border border-[#EAE5D9] px-2.5 text-xs"
-                  >
-                    <option value="">Auto-pick top nominee</option>
-                    {data.guests.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        Winner: {g.displayName}
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={`award-winner-${award.id}`} className="sr-only">
+                  Winner for {award.title}
+                </label>
+                <select
+                  id={`award-winner-${award.id}`}
+                  value={award.winnerGuestId ?? ""}
+                  onChange={async (e) => {
+                    await fetch(`/api/admin/awards/${award.id}`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "set_winner",
+                        guestId: e.target.value || null,
+                      }),
+                    });
+                    await onRefresh();
+                  }}
+                  className="h-9 rounded-xl bg-[#F4F5F6] border border-neutral-300 px-2.5 text-xs text-neutral-900"
+                >
+                  <option value="">Auto-pick top nominee</option>
+                  {data.guests.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      Winner: {g.displayName}
+                    </option>
+                  ))}
+                </select>
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch(`/api/admin/awards/${award.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: award.isRevealed ? "hide" : "reveal",
-                        }),
-                      });
-                      await onRefresh();
-                    }}
-                    className={`min-h-9 rounded-xl px-3 text-xs font-bold cursor-pointer ${
-                      award.isRevealed
-                        ? "bg-[#BEF264] text-[#091C14]"
-                        : "bg-[#0E2A1F] text-[#BEF264]"
-                    }`}
-                  >
-                    {award.isRevealed ? "Revealed" : "Reveal"}
-                  </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch(`/api/admin/awards/${award.id}`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: award.isRevealed ? "hide" : "reveal",
+                      }),
+                    });
+                    await onRefresh();
+                  }}
+                  className={`${
+                    award.isRevealed ? BTN_SECONDARY : BTN_PRIMARY
+                  } h-9 px-3 text-xs`}
+                >
+                  {award.isRevealed ? "Revealed" : "Reveal"}
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch(`/api/admin/awards/${award.id}`, {
-                        method: "DELETE",
-                      });
-                      await onRefresh();
-                    }}
-                    className="h-9 w-9 rounded-xl bg-red-50 text-red-700 flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  aria-label={`Delete ${award.title}`}
+                  onClick={async () => {
+                    await fetch(`/api/admin/awards/${award.id}`, {
+                      method: "DELETE",
+                    });
+                    await onRefresh();
+                  }}
+                  className={BTN_ICON_DESTRUCTIVE}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
               </div>
             </div>
           ))}

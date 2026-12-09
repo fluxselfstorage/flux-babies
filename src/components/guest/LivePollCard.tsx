@@ -37,18 +37,18 @@ export function LivePollCard({
   }
 
   return (
-    <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 p-5 space-y-3.5">
+    <div className="rounded-2xl bg-white text-[#111827] border border-[#E5E7EB] p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded bg-[#0B2118] text-[#C8F558] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-[#0E2A1F] px-2.5 py-0.5 text-xs font-semibold">
           <BarChart3 className="h-3 w-3" />
-          {poll.status === "open" ? "LIVE POLL // VOTE ONCE" : "POLL CLOSED"}
+          {poll.status === "open" ? "Live Poll" : "Poll Closed"}
         </span>
-        <span className="font-mono text-[11px] text-[#4B5563]">
-          {poll.totalVotes} vote{poll.totalVotes === 1 ? "" : "s"}
+        <span className="text-xs text-[#6B7280] tabular-nums">
+          {poll.totalVotes} {poll.totalVotes === 1 ? "vote" : "votes"}
         </span>
       </div>
 
-      <h3 className="font-display text-lg font-extrabold tracking-tight leading-snug">
+      <h3 className="font-display text-base font-bold tracking-tight leading-snug">
         {poll.question}
       </h3>
 
@@ -67,11 +67,15 @@ export function LivePollCard({
               type="button"
               disabled={!canVote || busyId !== null}
               onClick={() => void handleVote(opt.id)}
-              className={`relative w-full min-h-12 rounded-xl border text-left overflow-hidden transition ${
+              className={`relative w-full min-h-11 rounded-xl border text-left overflow-hidden transition ${
                 isMine
-                  ? "border-[#0B2118] bg-white ring-1 ring-[#0B2118]"
-                  : "border-[#111827]/15 bg-white"
-              } ${canVote ? "cursor-pointer hover:border-[#0B2118]" : "cursor-default"}`}
+                  ? "border-[#0E2A1F] bg-white ring-1 ring-[#0E2A1F]"
+                  : "border-[#E5E7EB] bg-[#F4F5F6]"
+              } ${
+                canVote
+                  ? "cursor-pointer hover:border-[#0E2A1F]/40"
+                  : "cursor-default"
+              }`}
             >
               {poll.resultsVisible && (
                 <motion.div
@@ -79,21 +83,21 @@ export function LivePollCard({
                   animate={{ width: `${pct}%` }}
                   transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
                   className={`absolute inset-y-0 left-0 ${
-                    isMine ? "bg-[#C8F558]/55" : "bg-[#E5DFD0]/75"
+                    isMine ? "bg-emerald-500/20" : "bg-neutral-200/70"
                   }`}
                 />
               )}
-              <div className="relative z-10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm font-semibold">
+              <div className="relative z-10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm font-medium">
                 <span className="flex items-center gap-2 min-w-0">
                   {isMine && (
-                    <span className="h-5 w-5 rounded bg-[#0B2118] text-[#C8F558] flex items-center justify-center shrink-0">
+                    <span className="h-5 w-5 rounded-full bg-[#0E2A1F] text-white flex items-center justify-center shrink-0">
                       <Check className="h-3 w-3" />
                     </span>
                   )}
                   <span className="truncate">{opt.label}</span>
                 </span>
                 {poll.resultsVisible && (
-                  <span className="font-mono text-xs font-bold shrink-0 tabular-nums">
+                  <span className="font-mono text-xs font-semibold shrink-0 tabular-nums text-[#0E2A1F]">
                     {pct}% ({opt.voteCount ?? 0})
                   </span>
                 )}
@@ -104,17 +108,15 @@ export function LivePollCard({
       </div>
 
       {!poll.resultsVisible && (
-        <p className="text-[11px] font-mono text-[#4B5563] flex items-center gap-1.5">
-          <Lock className="h-3 w-3" />
+        <p className="text-xs text-[#6B7280] flex items-center gap-1.5">
+          <Lock className="h-3 w-3 shrink-0" />
           {poll.myOptionId
-            ? "Vote locked in. Results stay sealed until the organiser reveals them."
-            : "One vote per guest. Results hidden until reveal."}
+            ? "Vote saved. Results show once the host reveals them."
+            : "One vote per person. Results stay hidden until reveal."}
         </p>
       )}
 
-      {error && (
-        <p className="text-xs font-semibold text-red-700">{error}</p>
-      )}
+      {error && <p className="text-xs font-medium text-red-600">{error}</p>}
     </div>
   );
 }

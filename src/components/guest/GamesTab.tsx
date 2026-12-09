@@ -10,7 +10,8 @@ import {
   Eye,
   Gamepad2,
   Lock,
-  Sparkles,
+  ShieldAlert,
+  Zap,
 } from "lucide-react";
 import type {
   ActiveGamePublicDTO,
@@ -21,10 +22,12 @@ import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { LivePollCard } from "@/components/guest/LivePollCard";
 
 const MAFIA_POWER: Record<MafiaRole, string> = {
-  Mafia: "Blend in by day. Quietly eliminate one villager each night with fellow Mafia.",
+  Mafia:
+    "Blend in by day. Quietly pick one villager each night with fellow Mafia.",
   Doctor: "Each night, choose one player to protect from elimination.",
   Detective: "Each night, inspect one player to learn if they are Mafia.",
-  Villager: "Read the room, spot the lies, and vote out the Mafia during the day.",
+  Villager:
+    "Read the room, spot the lies, and vote out the Mafia during the day.",
 };
 
 function ActiveGameCard({
@@ -37,7 +40,7 @@ function ActiveGameCard({
   onRefresh: () => Promise<void>;
 }) {
   const [submitting, setSubmitting] = useState(false);
-  const [rolePeeked, setRolePeeked] = useState(false);
+  const [cardPeeked, setCardPeeked] = useState(false);
 
   const { game } = activeGame;
   const checkedInCrew = data.attendees.filter((a) => Boolean(a.checkedInAt));
@@ -64,33 +67,181 @@ function ActiveGameCard({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-      className="rounded-2xl bg-[#F4F0E6] text-[#111827] border-2 border-[#C8F558] p-5 space-y-4"
+      className="rounded-2xl bg-white text-[#111827] border border-[#0E2A1F]/20 p-5 space-y-4 shadow-sm"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="rounded bg-[#0B2118] text-[#C8F558] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider">
-          LIVE GAME // {game.engineType === "digital_assisted" ? "INTERACTIVE" : "OFFLINE"}
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-[#0E2A1F] px-3 py-1 text-xs font-semibold">
+          <span className="h-2 w-2 rounded-full bg-emerald-500" />
+          Live Game
         </span>
-        <span className="font-mono text-[11px] font-bold text-[#4B5563]">
-          {activeGame.totalResponses} response
-          {activeGame.totalResponses === 1 ? "" : "s"}
+        <span className="text-xs font-medium text-[#6B7280] tabular-nums">
+          {activeGame.totalResponses}{" "}
+          {activeGame.totalResponses === 1 ? "vote" : "votes"}
         </span>
       </div>
 
       <div>
-        <h2 className="font-display text-2xl font-extrabold tracking-tight">
+        <h2 className="font-display text-xl font-bold tracking-tight text-[#111827]">
           {game.name}
         </h2>
-        <p className="text-xs text-[#4B5563] mt-1">{game.instructions}</p>
+        <p className="text-xs text-[#6B7280] mt-1 leading-relaxed">
+          {game.instructions}
+        </p>
       </div>
+
+      {/* 0. Impostor (Undercover) — Private Hold-to-Peek Card + Offline Clues + Vote */}
+      {game.slug === "impostor" && (
+        <div className="space-y-4">
+          <div
+            className="rounded-2xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none"
+            onPointerDown={() => setCardPeeked(true)}
+            onPointerUp={() => setCardPeeked(false)}
+            onPointerLeave={() => setCardPeeked(false)}
+            onPointerCancel={() => setCardPeeked(false)}
+          >
+            <div className="flex items-center justify-between text-xs text-white/75">
+              <span className="flex items-center gap-1.5 font-medium text-emerald-300">
+                <Lock className="h-3.5 w-3.5" />
+                Private Card
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCardPeeked((v) => !v);
+                }}
+                className="text-xs font-semibold text-white underline cursor-pointer"
+              >
+                {cardPeeked ? "Hide" : "Peek"}
+              </button>
+            </div>
+
+            {activeGame.impostorCard ? (
+              cardPeeked ? (
+                activeGame.impostorCard.isImpostor ? (
+                  <div className="rounded-xl bg-red-600 text-white p-4 space-y-1.5 text-center">
+                    <ShieldAlert className="h-5 w-5 mx-auto" />
+                    <p className="font-display text-base font-extrabold tracking-tight">
+                      YOU ARE THE IMPOSTOR — BLEND IN
+                    </p>
+                    <p className="text-xs text-white/90">
+                      You don&apos;t know the word. Listen to everyone&apos;s
+                      1-word clues and bluff smoothly.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-white text-[#0E2A1F] p-4 space-y-1 text-center">
+                    <p className="text-[11px] font-semibold text-[#6B7280]">
+                      Secret Lagos Word
+                    </p>
+                    <p className="font-display text-2xl font-extrabold tracking-tight">
+                      {activeGame.impostorCard.word ?? "Ready"}
+                    </p>
+                    <p className="text-xs text-[#4B5563]">
+                      Give a 1-word clue offline without making it too obvious.
+                    </p>
+                  </div>
+                )
+              ) : (
+                <div className="rounded-xl border border-dashed border-white/25 p-5 text-center space-y-1.5">
+                  <Eye className="h-5 w-5 mx-auto text-emerald-300" />
+                  <p className="text-sm font-semibold">
+                    Press &amp; hold to peek your card
+                  </p>
+                  <p className="text-xs text-white/60">
+                    Make sure nobody is looking over your shoulder.
+                  </p>
+                </div>
+              )
+            ) : (
+              <p className="text-xs text-white/75">
+                Waiting for the host to deal this round&apos;s cards.
+              </p>
+            )}
+          </div>
+
+          {!activeGame.isRevealed ? (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#4B5563]">
+                Who do you think the Impostor is?
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {voteCrew.map((person) => {
+                  const selected = activeGame.myChoice === person.id;
+                  return (
+                    <button
+                      key={person.id}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void submitChoice(person.id)}
+                      className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
+                        selected
+                          ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                          : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB] hover:border-[#0E2A1F]/40"
+                      }`}
+                    >
+                      <span className="truncate">{person.displayName}</span>
+                      {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1">
+                <p className="text-xs text-emerald-300 font-medium">
+                  Round Revealed
+                </p>
+                <p className="font-display text-base font-bold">
+                  Impostor:{" "}
+                  {activeGame.revealedImpostorNames?.length
+                    ? activeGame.revealedImpostorNames.join(" & ")
+                    : "None"}
+                </p>
+                {activeGame.revealedImpostorTopic && (
+                  <p className="text-xs text-white/80">
+                    Secret word:{" "}
+                    <strong className="text-white">
+                      {activeGame.revealedImpostorTopic}
+                    </strong>
+                  </p>
+                )}
+              </div>
+              {(activeGame.tally ?? []).map((row) => {
+                const pct =
+                  activeGame.totalResponses > 0
+                    ? Math.round((row.count / activeGame.totalResponses) * 100)
+                    : 0;
+                return (
+                  <div
+                    key={row.key}
+                    className="relative rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
+                  >
+                    <div
+                      className="absolute inset-y-0 left-0 bg-emerald-500/15"
+                      style={{ width: `${pct}%` }}
+                    />
+                    <span className="relative z-10">{row.label}</span>
+                    <span className="relative z-10 font-mono text-[#4B5563]">
+                      {row.count} ({pct}%)
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 1. Who's Most Likely To & Who Said It? */}
       {(game.slug === "most_likely_to" || game.slug === "who_said_it") && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#0B2118] text-[#F4F0E6] p-4 space-y-1.5">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-[#C8F558]">
+          <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1.5">
+            <p className="text-xs font-medium text-emerald-300">
               {game.slug === "who_said_it"
-                ? "SECRET RSVP FUN FACT"
-                : `PROMPT ${activeGame.promptIndex + 1} OF ${Math.max(
+                ? "Anonymous Fun Fact"
+                : `Prompt ${activeGame.promptIndex + 1} of ${Math.max(
                     1,
                     activeGame.totalPrompts
                   )}`}
@@ -112,10 +263,10 @@ function ActiveGameCard({
                     type="button"
                     disabled={submitting}
                     onClick={() => void submitChoice(person.id)}
-                    className={`min-h-11 rounded-xl px-3 py-2 text-xs font-bold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
+                    className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                       selected
-                        ? "bg-[#0B2118] text-[#C8F558] border-[#0B2118]"
-                        : "bg-white text-[#111827] border-[#111827]/15 hover:border-[#0B2118]"
+                        ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                        : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB] hover:border-[#0E2A1F]/40"
                     }`}
                   >
                     <span className="truncate">{person.displayName}</span>
@@ -127,7 +278,7 @@ function ActiveGameCard({
           ) : (
             <div className="space-y-2.5">
               {game.slug === "who_said_it" && activeGame.revealedAuthorName && (
-                <div className="rounded-xl bg-[#C8F558] text-[#0B2118] p-3.5 font-display text-base font-extrabold">
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] p-3.5 font-display text-base font-bold">
                   Written by: {activeGame.revealedAuthorName}
                 </div>
               )}
@@ -139,14 +290,14 @@ function ActiveGameCard({
                 return (
                   <div
                     key={row.key}
-                    className="relative rounded-xl bg-white border border-[#111827]/15 overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-bold"
+                    className="relative rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
                   >
                     <div
-                      className="absolute inset-y-0 left-0 bg-[#C8F558]/50"
+                      className="absolute inset-y-0 left-0 bg-emerald-500/15"
                       style={{ width: `${pct}%` }}
                     />
                     <span className="relative z-10">{row.label}</span>
-                    <span className="relative z-10 font-mono">
+                    <span className="relative z-10 font-mono text-[#4B5563]">
                       {row.count} ({pct}%)
                     </span>
                   </div>
@@ -160,7 +311,7 @@ function ActiveGameCard({
       {/* 1b. Who Dropped This Track? */}
       {game.slug === "who_dropped_track" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#0B2118] text-[#F4F0E6] p-4 flex items-center justify-between gap-3">
+          <div className="rounded-xl bg-[#0E2A1F] text-white p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {activeGame.currentTrack?.artworkUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -170,19 +321,20 @@ function ActiveGameCard({
                   className="h-12 w-12 rounded-lg object-cover shrink-0"
                 />
               ) : (
-                <div className="h-12 w-12 rounded-lg bg-[#143B2B] flex items-center justify-center shrink-0">
-                  <Disc3 className="h-5 w-5 text-[#C8F558]" />
+                <div className="h-12 w-12 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <Disc3 className="h-5 w-5 text-emerald-300" />
                 </div>
               )}
               <div className="min-w-0">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[#C8F558]">
-                  SECRET PLAYLIST MYSTERY
+                <p className="text-xs text-emerald-300 font-medium">
+                  Mystery Song
                 </p>
-                <p className="font-display text-lg font-extrabold truncate">
-                  {activeGame.currentTrack?.title ?? "Waiting for approved tracks..."}
+                <p className="font-display text-base font-bold truncate">
+                  {activeGame.currentTrack?.title ??
+                    "Waiting for approved songs..."}
                 </p>
                 {activeGame.currentTrack?.artist && (
-                  <p className="text-xs text-[#F4F0E6]/75 truncate">
+                  <p className="text-xs text-white/75 truncate">
                     {activeGame.currentTrack.artist}
                   </p>
                 )}
@@ -193,7 +345,7 @@ function ActiveGameCard({
                 href={activeGame.currentTrack.spotifyUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="shrink-0 rounded-xl bg-[#C8F558] text-[#0B2118] px-3 py-2 font-mono text-[11px] font-bold uppercase inline-flex items-center gap-1"
+                className="shrink-0 rounded-xl bg-white text-[#0E2A1F] px-3 py-2 text-xs font-semibold inline-flex items-center gap-1"
               >
                 Listen
                 <ExternalLink className="h-3 w-3" />
@@ -211,10 +363,10 @@ function ActiveGameCard({
                     type="button"
                     disabled={submitting}
                     onClick={() => void submitChoice(person.id)}
-                    className={`min-h-11 rounded-xl px-3 py-2 text-xs font-bold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
+                    className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                       selected
-                        ? "bg-[#0B2118] text-[#C8F558] border-[#0B2118]"
-                        : "bg-white text-[#111827] border-[#111827]/15 hover:border-[#0B2118]"
+                        ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                        : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB] hover:border-[#0E2A1F]/40"
                     }`}
                   >
                     <span className="truncate">{person.displayName}</span>
@@ -226,8 +378,8 @@ function ActiveGameCard({
           ) : (
             <div className="space-y-2.5">
               {activeGame.revealedAuthorName && (
-                <div className="rounded-xl bg-[#C8F558] text-[#0B2118] p-3.5 font-display text-base font-extrabold">
-                  Dropped by: {activeGame.revealedAuthorName}!
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] p-3.5 font-display text-base font-bold">
+                  Picked by: {activeGame.revealedAuthorName}
                 </div>
               )}
               {(activeGame.tally ?? []).map((row) => {
@@ -238,14 +390,14 @@ function ActiveGameCard({
                 return (
                   <div
                     key={row.key}
-                    className="relative rounded-xl bg-white border border-[#111827]/15 overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-bold"
+                    className="relative rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
                   >
                     <div
-                      className="absolute inset-y-0 left-0 bg-[#C8F558]/50"
+                      className="absolute inset-y-0 left-0 bg-emerald-500/15"
                       style={{ width: `${pct}%` }}
                     />
                     <span className="relative z-10">{row.label}</span>
-                    <span className="relative z-10 font-mono">
+                    <span className="relative z-10 font-mono text-[#4B5563]">
                       {row.count} ({pct}%)
                     </span>
                   </div>
@@ -256,10 +408,10 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 2. Would You Rather / Hot Take Split */}
+      {/* 2. Unpopular Opinions / Would You Rather */}
       {game.slug === "would_you_rather" && activeGame.currentPrompt && (
         <div className="space-y-3">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#4B5563]">
+          <p className="text-sm font-semibold text-[#111827]">
             {activeGame.currentPrompt.text}
           </p>
 
@@ -281,10 +433,10 @@ function ActiveGameCard({
                 type="button"
                 disabled={submitting || activeGame.isRevealed}
                 onClick={() => void submitChoice(letter)}
-                className={`relative w-full min-h-14 rounded-xl border text-left overflow-hidden transition ${
+                className={`relative w-full min-h-13 rounded-xl border text-left overflow-hidden transition ${
                   selected
-                    ? "border-[#0B2118] bg-white ring-2 ring-[#0B2118]"
-                    : "border-[#111827]/15 bg-white"
+                    ? "border-[#0E2A1F] bg-white ring-2 ring-[#0E2A1F]"
+                    : "border-[#E5E7EB] bg-[#F4F5F6]"
                 } ${!activeGame.isRevealed ? "cursor-pointer" : ""}`}
               >
                 {activeGame.isRevealed && (
@@ -292,18 +444,18 @@ function ActiveGameCard({
                     initial={{ width: 0 }}
                     animate={{ width: `${pct}%` }}
                     transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                    className="absolute inset-y-0 left-0 bg-[#C8F558]/60"
+                    className="absolute inset-y-0 left-0 bg-emerald-500/15"
                   />
                 )}
                 <div className="relative z-10 p-3.5 flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold">
-                    <span className="font-mono text-xs mr-2 text-[#143B2B]">
-                      [{letter}]
+                  <span className="text-sm font-medium text-[#111827]">
+                    <span className="font-mono text-xs mr-2 font-bold text-[#0E2A1F]">
+                      {letter}.
                     </span>
                     {label}
                   </span>
                   {activeGame.isRevealed && row && (
-                    <span className="font-mono text-xs font-extrabold shrink-0">
+                    <span className="font-mono text-xs font-bold shrink-0 text-[#0E2A1F]">
                       {pct}% ({row.count})
                     </span>
                   )}
@@ -314,19 +466,19 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 3. Two Truths & a Lie (Hot Seat) */}
+      {/* 3. Two Truths & a Lie */}
       {game.slug === "two_truths" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#0B2118] text-[#F4F0E6] p-4 flex items-center justify-between">
+          <div className="rounded-xl bg-[#0E2A1F] text-white p-4 flex items-center justify-between">
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-widest text-[#C8F558]">
-                ON THE HOT SEAT
+              <p className="text-xs font-medium text-emerald-300">
+                On the Hot Seat
               </p>
-              <p className="font-display text-xl font-extrabold">
-                {activeGame.spotlightGuestName ?? "Organiser picking..."}
+              <p className="font-display text-lg font-bold">
+                {activeGame.spotlightGuestName ?? "Host picking..."}
               </p>
             </div>
-            <Sparkles className="h-5 w-5 text-[#C8F558]" />
+            <Zap className="h-5 w-5 text-emerald-300" />
           </div>
 
           {!activeGame.isRevealed ? (
@@ -339,10 +491,10 @@ function ActiveGameCard({
                     type="button"
                     disabled={submitting}
                     onClick={() => void submitChoice(num)}
-                    className={`min-h-14 rounded-xl border font-display text-base font-extrabold cursor-pointer ${
+                    className={`h-12 rounded-xl border font-semibold text-sm cursor-pointer transition ${
                       selected
-                        ? "bg-[#0B2118] text-[#C8F558] border-[#0B2118]"
-                        : "bg-white text-[#111827] border-[#111827]/15"
+                        ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                        : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB]"
                     }`}
                   >
                     Lie #{num}
@@ -353,20 +505,22 @@ function ActiveGameCard({
           ) : (
             <div className="space-y-2">
               {activeGame.revealedCorrectChoice && (
-                <div className="rounded-xl bg-[#C8F558] text-[#0B2118] p-3 font-display font-extrabold text-sm">
-                  The lie was Statement #{activeGame.revealedCorrectChoice}!
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] p-3 font-semibold text-sm">
+                  The lie was Statement #{activeGame.revealedCorrectChoice}.
                   {activeGame.myChoice === activeGame.revealedCorrectChoice
-                    ? " You nailed it (+10 pts)!"
+                    ? " You got it (+10 pts)."
                     : ""}
                 </div>
               )}
               {(activeGame.tally ?? []).map((row) => (
                 <div
                   key={row.key}
-                  className="rounded-xl bg-white border border-[#111827]/15 px-3.5 py-2.5 flex items-center justify-between text-xs font-bold"
+                  className="rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
                 >
                   <span>{row.label}</span>
-                  <span className="font-mono">{row.count} guesses</span>
+                  <span className="font-mono text-[#4B5563]">
+                    {row.count} votes
+                  </span>
                 </div>
               ))}
             </div>
@@ -374,73 +528,73 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 4. Mafia / Werewolf Private Hold-to-Peek Role Card */}
+      {/* 4. Mafia Private Role Card */}
       {game.slug === "mafia" && (
         <div
-          className="rounded-xl bg-[#0B2118] text-[#F4F0E6] p-4 space-y-3 select-none"
-          onPointerDown={() => setRolePeeked(true)}
-          onPointerUp={() => setRolePeeked(false)}
-          onPointerLeave={() => setRolePeeked(false)}
-          onPointerCancel={() => setRolePeeked(false)}
+          className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none"
+          onPointerDown={() => setCardPeeked(true)}
+          onPointerUp={() => setCardPeeked(false)}
+          onPointerLeave={() => setCardPeeked(false)}
+          onPointerCancel={() => setCardPeeked(false)}
         >
-          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-[#C8F558]">
-            <span className="flex items-center gap-1.5">
+          <div className="flex items-center justify-between text-xs text-white/75">
+            <span className="flex items-center gap-1.5 font-medium text-emerald-300">
               <Lock className="h-3.5 w-3.5" />
-              PRIVATE ROLE DEAL
+              Private Role
             </span>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setRolePeeked((v) => !v);
+                setCardPeeked((v) => !v);
               }}
-              className="underline cursor-pointer"
+              className="underline font-semibold text-white cursor-pointer"
             >
-              {rolePeeked ? "Hide" : "Peek"}
+              {cardPeeked ? "Hide" : "Peek"}
             </button>
           </div>
           {activeGame.mySecretRole ? (
-            rolePeeked ? (
-              <div className="rounded-lg bg-[#C8F558] text-[#0B2118] p-3.5 space-y-1">
-                <p className="font-display text-2xl font-extrabold">
+            cardPeeked ? (
+              <div className="rounded-xl bg-white text-[#0E2A1F] p-3.5 space-y-1">
+                <p className="font-display text-xl font-bold">
                   {activeGame.mySecretRole}
                 </p>
-                <p className="text-xs font-semibold">
+                <p className="text-xs text-[#4B5563]">
                   {MAFIA_POWER[activeGame.mySecretRole]}
                 </p>
               </div>
             ) : (
-              <div className="rounded-lg border border-dashed border-[#C8F558]/40 p-4 text-center space-y-1">
-                <Eye className="h-5 w-5 mx-auto text-[#C8F558]" />
-                <p className="font-mono text-xs font-bold">
-                  PRESS &amp; HOLD TO PEEK YOUR ROLE
+              <div className="rounded-xl border border-dashed border-white/25 p-4 text-center space-y-1">
+                <Eye className="h-5 w-5 mx-auto text-emerald-300" />
+                <p className="text-xs font-semibold">
+                  Press &amp; hold to peek your role
                 </p>
               </div>
             )
           ) : (
-            <p className="text-xs text-[#F4F0E6]/75">
-              Check in at the park so the organiser can deal you a role!
+            <p className="text-xs text-white/75">
+              Check in at the park so the host can deal you a role.
             </p>
           )}
         </div>
       )}
 
-      {/* 5. Offline Games (Charades, Real Talk Swap, Music Guessing, Photo Scavenger, Trivia) */}
+      {/* 5. Offline Games */}
       {game.engineType === "offline" && (
         <div className="space-y-3">
           {game.slug === "photo_scavenger" ? (
             <div className="space-y-2">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-[#4B5563] font-bold">
-                TEAM PHOTO CHECKLIST
+              <p className="text-xs font-semibold text-[#4B5563]">
+                Team Photo List
               </p>
-              <div className="rounded-xl bg-white border border-[#111827]/15 divide-y divide-[#111827]/10">
+              <div className="rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] divide-y divide-[#E5E7EB]">
                 {game.prompts.map((p, idx) => (
                   <div
                     key={p.id}
-                    className="px-3.5 py-2.5 text-xs font-semibold flex items-start gap-2"
+                    className="px-3.5 py-2.5 text-xs font-medium text-[#111827] flex items-start gap-2.5"
                   >
-                    <span className="font-mono text-[#143B2B]">
-                      0{idx + 1}
+                    <span className="font-mono text-[#6B7280] shrink-0">
+                      {String(idx + 1).padStart(2, "0")}
                     </span>
                     <span>{p.text}</span>
                   </div>
@@ -451,19 +605,19 @@ function ActiveGameCard({
                   href={data.event.sharedAlbumUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="w-full min-h-11 rounded-xl bg-[#0B2118] text-[#C8F558] font-display font-bold text-xs px-4 inline-flex items-center justify-center gap-2"
+                  className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white font-semibold text-xs px-4 inline-flex items-center justify-center gap-2"
                 >
                   <Camera className="h-4 w-4" />
-                  Upload Shots to Shared Album
+                  Upload to Shared Album
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
             </div>
           ) : (
             activeGame.currentPrompt && (
-              <div className="rounded-xl bg-[#0B2118] text-[#F4F0E6] p-4 space-y-1">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[#C8F558]">
-                  ACTIVE PROMPT
+              <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1">
+                <p className="text-xs font-medium text-emerald-300">
+                  Current Prompt
                 </p>
                 <p className="font-display text-lg font-bold leading-snug">
                   {activeGame.currentPrompt.text}
@@ -508,31 +662,33 @@ export function GamesTab({
         onToggleComplete={onToggleMission}
       />
 
-      {/* Curated 10-Game Lineup */}
-      <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-[#111827]/12 flex items-center justify-between">
+      {/* Games Lineup */}
+      <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-[#F3F4F6] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Gamepad2 className="h-4 w-4 text-[#143B2B]" />
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#143B2B]">
-              PICNIC GAME LINEUP ({data.gamesLibrary.length})
+            <Gamepad2 className="h-4 w-4 text-[#0E2A1F]" />
+            <span className="text-xs font-semibold text-[#111827]">
+              Picnic Games ({data.gamesLibrary.length})
             </span>
           </div>
         </div>
-        <div className="divide-y divide-[#111827]/10">
+        <div className="divide-y divide-[#F3F4F6]">
           {data.gamesLibrary.map((g, idx) => (
             <div key={g.id} className="px-4 py-3 space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-display font-bold text-sm">
-                  <span className="font-mono text-xs text-[#4B5563] mr-2">
+                <p className="font-semibold text-sm text-[#111827]">
+                  <span className="font-mono text-xs text-[#9CA3AF] mr-2">
                     {String(idx + 1).padStart(2, "0")}
                   </span>
                   {g.name}
                 </p>
-                <span className="shrink-0 rounded bg-[#E5DFD0] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#111827]">
+                <span className="shrink-0 rounded-full bg-[#F4F5F6] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563] capitalize">
                   {g.format}
                 </span>
               </div>
-              <p className="text-xs text-[#4B5563]">{g.description}</p>
+              <p className="text-xs text-[#6B7280] leading-relaxed">
+                {g.description}
+              </p>
             </div>
           ))}
         </div>

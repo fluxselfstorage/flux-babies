@@ -7,6 +7,7 @@ import {
   resetAllRateLimits,
 } from "../src/lib/auth/rate-limit";
 import {
+  dealImpostors,
   findSmallestTeamId,
   generateBalancedTeams,
   generateSmartPairings,
@@ -516,4 +517,100 @@ test("Who Dropped This Track DTO never leaks submitter ID or name before Admin r
 
   assert.equal(revealedDto.activeGame?.revealedAuthorName, other.displayName);
   assert.equal(revealedDto.activeGame?.tally?.[0]?.count, 1);
+});
+
+test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secret word or word bank to Impostors", () => {
+  const seed = createDemoSeedState();
+  const impostorGame = seed.games.find((g) => g.slug === "impostor")!;
+  assert.ok(impostorGame, "Impostor game should exist in seeded library");
+
+  const smallGroup = seed.guests.slice(0, 5);
+  assert.equal(dealImpostors(smallGroup).length, 1);
+
+  const largeGroup = seed.guests.slice(0, 9);
+  assert.equal(dealImpostors(largeGroup).length, 2);
+
+  const impostorGuest = seed.guests[0];
+  const crewGuest = seed.guests[1];
+
+  const baseParams = {
+    mode: "demo" as const,
+    event: seed.event,
+    stages: seed.stages,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: [],
+    games: seed.games,
+  };
+
+  const sessionHidden = {
+    id: "gs-imp-1",
+    eventId: seed.event.id,
+    gameId: impostorGame.id,
+    status: "active" as const,
+    winnerSummary: "",
+    roundState: {
+      promptIndex: 0,
+      impostorTopic: "Third Mainland Bridge",
+      impostorIds: [impostorGuest.id],
+      isRevealed: false,
+      responses: { [crewGuest.id]: impostorGuest.id },
+    },
+    startedAt: new Date().toISOString(),
+    endedAt: null,
+  };
+
+  // Impostor view: sees isImpostor=true, word=null, and secret word never appears anywhere in DTO
+  const impostorDto = sanitizeGuestDashboard({
+    ...baseParams,
+    currentGuest: impostorGuest,
+    gameSessions: [sessionHidden],
+  });
+  const libEntry = impostorDto.gamesLibrary.find((g) => g.slug === "impostor")!;
+  assert.equal(libEntry.prompts.length, 0);
+  assert.deepEqual(impostorDto.activeGame?.impostorCard, {
+    isImpostor: true,
+    word: null,
+  });
+  assert.equal(
+    JSON.stringify(impostorDto.activeGame).includes("Third Mainland Bridge"),
+    false
+  );
+  assert.equal(impostorDto.activeGame?.revealedImpostorNames, undefined);
+
+  // Crew view: sees secret word, but does NOT see impostor IDs before reveal
+  const crewDto = sanitizeGuestDashboard({
+    ...baseParams,
+    currentGuest: crewGuest,
+    gameSessions: [sessionHidden],
+  });
+  assert.deepEqual(crewDto.activeGame?.impostorCard, {
+    isImpostor: false,
+    word: "Third Mainland Bridge",
+  });
+  assert.equal(crewDto.activeGame?.revealedImpostorNames, undefined);
+  assert.equal("impostorIds" in (crewDto.activeGame ?? {}), false);
+
+  // Revealed view: returns impostor names & secret topic
+  const revealedDto = sanitizeGuestDashboard({
+    ...baseParams,
+    currentGuest: crewGuest,
+    gameSessions: [
+      {
+        ...sessionHidden,
+        roundState: { ...sessionHidden.roundState, isRevealed: true },
+      },
+    ],
+  });
+  assert.deepEqual(revealedDto.activeGame?.revealedImpostorNames, [
+    impostorGuest.displayName,
+  ]);
+  assert.equal(
+    revealedDto.activeGame?.revealedImpostorTopic,
+    "Third Mainland Bridge"
+  );
 });

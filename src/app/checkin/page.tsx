@@ -17,7 +17,7 @@ function VenueCheckinInner() {
   const [message, setMessage] = useState(() =>
     gateCode
       ? ""
-      : "Missing venue gate token. Scan the physical Park QR code at Ndubuisi Kanu Park."
+      : "Missing venue code. Scan the Park QR at Ndubuisi Kanu Park."
   );
   const [nickname, setNickname] = useState("");
   const [overview, setOverview] = useState<PublicEventOverviewDTO | null>(null);
@@ -111,50 +111,50 @@ function VenueCheckinInner() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0E2A1F] text-[#F7F5EE] flex items-center justify-center px-5 py-10">
-      <div className="w-full max-w-[420px] rounded-3xl bg-[#F7F5EE] text-[#111827] p-6 space-y-5 shadow-2xl">
-        <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#143B2B] font-bold">
-          <MapPin className="h-4 w-4" />
-          Ndubuisi Kanu Park · Venue Check-In
+    <div className="min-h-[100dvh] bg-[#F4F5F6] text-[#111827] flex items-center justify-center px-5 py-10">
+      <div className="w-full max-w-[400px] rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-5 shadow-sm">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#0E2A1F]">
+          <MapPin className="h-4 w-4 text-emerald-600" />
+          Ndubuisi Kanu Park · Check-In
         </div>
 
         {status === "checking" && (
           <div className="py-8 text-center space-y-3">
             <Loader2 className="h-8 w-8 animate-spin mx-auto text-[#0E2A1F]" />
-            <p className="font-display font-bold text-lg">
-              Verifying Park QR...
+            <p className="font-display font-bold text-base">
+              Checking you in...
             </p>
           </div>
         )}
 
         {status === "success" && (
           <motion.div
-            initial={{ scale: 0.94, opacity: 0 }}
+            initial={{ scale: 0.96, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             className="space-y-4 text-center py-2"
           >
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-[#BEF264] text-[#091C14]">
-              <CheckCircle2 className="h-9 w-9" />
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
+              <CheckCircle2 className="h-8 w-8" />
             </div>
             <div className="space-y-1">
-              <h1 className="font-display text-2xl font-extrabold">
-                You&apos;re Officially at the Park!
+              <h1 className="font-display text-xl font-bold">
+                You&apos;re checked in!
               </h1>
               {nickname && (
-                <p className="text-sm font-semibold text-[#143B2B]">
-                  Your picnic alias: {nickname}
+                <p className="text-sm font-semibold text-[#0E2A1F]">
+                  Your alias: {nickname}
                 </p>
               )}
-              <p className="text-xs text-[#4B5563]">
-                Your secret mission is unlocked and you&apos;re eligible for
-                team &amp; pair drops.
+              <p className="text-xs text-[#6B7280] leading-relaxed">
+                Your secret mission is unlocked and you&apos;re in the pool for
+                teams and games.
               </p>
             </div>
             <Link
               href="/"
-              className="w-full min-h-13 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-extrabold text-sm flex items-center justify-center"
+              className="w-full h-12 rounded-xl bg-[#0E2A1F] hover:bg-[#163C2D] text-white font-semibold text-sm flex items-center justify-center transition"
             >
-              Open My Dashboard
+              Open Dashboard
             </Link>
           </motion.div>
         )}
@@ -162,18 +162,18 @@ function VenueCheckinInner() {
         {status === "needs_auth" && (
           <form onSubmit={handleSignInAndCheckin} className="space-y-4">
             <div className="space-y-1">
-              <h1 className="font-display text-xl font-extrabold">
-                Sign in to complete Park Check-In
+              <h1 className="font-display text-lg font-bold">
+                Sign in to check in
               </h1>
-              <p className="text-xs text-[#4B5563]">
-                Venue QR verified. Pick your name &amp; 4-digit PIN once.
+              <p className="text-xs text-[#6B7280]">
+                Park QR verified. Pick your name and enter your 4-digit PIN.
               </p>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="checkin-guest"
-                className="text-xs font-semibold text-[#4B5563]"
+                className="block text-xs font-medium text-[#4B5563]"
               >
                 Your Name
               </label>
@@ -181,7 +181,7 @@ function VenueCheckinInner() {
                 id="checkin-guest"
                 value={selectedGuestId}
                 onChange={(e) => setSelectedGuestId(e.target.value)}
-                className="w-full min-h-12 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
+                className="w-full h-11 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3.5 text-sm"
               >
                 <option value="">Select your name...</option>
                 {(overview?.guests ?? []).map((g) => (
@@ -192,10 +192,10 @@ function VenueCheckinInner() {
               </select>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="checkin-pin"
-                className="text-xs font-semibold text-[#4B5563]"
+                className="block text-xs font-medium text-[#4B5563]"
               >
                 4-Digit PIN
               </label>
@@ -209,7 +209,7 @@ function VenueCheckinInner() {
                   setPinCode(e.target.value.replace(/\D/g, "").slice(0, 4))
                 }
                 placeholder="••••"
-                className="w-full min-h-12 rounded-2xl bg-white border border-[#EAE5D9] px-4 text-center font-mono text-xl tracking-[0.4em]"
+                className="w-full h-12 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-4 text-center font-mono text-2xl tracking-[0.5em]"
               />
             </div>
 
@@ -221,29 +221,29 @@ function VenueCheckinInner() {
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full min-h-12 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              disabled={submitting || !selectedGuestId || pinCode.length !== 4}
+              className="w-full h-12 rounded-xl bg-[#0E2A1F] hover:bg-[#163C2D] text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer transition"
             >
-              <KeyRound className="h-4 w-4" />
-              {submitting ? "Checking In..." : "Verify & Check In"}
+              <KeyRound className="h-4 w-4 text-emerald-300" />
+              {submitting ? "Checking in..." : "Sign In & Check In"}
             </button>
           </form>
         )}
 
         {status === "error" && (
           <div className="space-y-4 text-center py-2">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-800">
-              <QrCode className="h-7 w-7" />
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+              <QrCode className="h-6 w-6" />
             </div>
             <div className="space-y-1">
-              <h1 className="font-display text-xl font-extrabold">
-                Park Check-In Blocked
+              <h1 className="font-display text-lg font-bold">
+                Check-In Unavailable
               </h1>
-              <p className="text-sm text-[#4B5563]">{message}</p>
+              <p className="text-xs text-[#6B7280] leading-relaxed">{message}</p>
             </div>
             <Link
               href="/"
-              className="w-full min-h-12 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-sm flex items-center justify-center"
+              className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white font-semibold text-sm flex items-center justify-center"
             >
               Back to Home
             </Link>
@@ -258,8 +258,8 @@ export default function CheckinPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0E2A1F] text-[#F7F5EE] flex items-center justify-center">
-          <Loader2 className="h-7 w-7 animate-spin text-[#BEF264]" />
+        <div className="min-h-[100dvh] bg-[#F4F5F6] text-[#0E2A1F] flex items-center justify-center">
+          <Loader2 className="h-7 w-7 animate-spin" />
         </div>
       }
     >

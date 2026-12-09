@@ -10,15 +10,15 @@ import {
   ExternalLink,
   Link2,
   Lock,
+  Music,
   Plus,
-  Sparkles,
   X,
 } from "lucide-react";
 import { getSpotifyPlaylistEmbedUrl, parseSpotifyTrackId } from "@/lib/spotify";
 import type { GuestDashboardDTO, SongCategory } from "@/lib/types";
 
 const CATEGORIES: Array<{ key: SongCategory | "all"; label: string }> = [
-  { key: "all", label: "All Tracks" },
+  { key: "all", label: "All" },
   { key: "arrival", label: "Arrival" },
   { key: "food", label: "Food" },
   { key: "games", label: "Games" },
@@ -27,11 +27,11 @@ const CATEGORIES: Array<{ key: SongCategory | "all"; label: string }> = [
 ];
 
 const CATEGORY_LABEL: Record<SongCategory, string> = {
-  arrival: "ARRIVAL",
-  food: "FOOD",
-  games: "GAMES",
-  throwbacks: "THROWBACK",
-  wind_down: "WIND-DOWN",
+  arrival: "Arrival",
+  food: "Food",
+  games: "Games",
+  throwbacks: "Throwback",
+  wind_down: "Wind-Down",
 };
 
 export function PlaylistTab({
@@ -120,7 +120,7 @@ export function PlaylistTab({
     } catch {
       setManualOpen(true);
       setResolveNote(
-        "Spotify lookup timed out — enter Track Title & Artist manually below."
+        "Spotify lookup timed out — enter Song Title and Artist below."
       );
     } finally {
       setResolving(false);
@@ -131,7 +131,7 @@ export function PlaylistTab({
     e.preventDefault();
     if (!title.trim() || !artist.trim()) {
       setManualOpen(true);
-      setError("Track Title and Artist are required.");
+      setError("Song title and artist are required.");
       return;
     }
     setError("");
@@ -151,16 +151,16 @@ export function PlaylistTab({
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error ?? "Could not submit song.");
+        setError(json.error ?? "Could not add song.");
         return;
       }
       resetSheetForm();
       setSheetOpen(false);
-      setToast("Secret drop locked in! Waiting for organiser approval.");
+      setToast("Song submitted! Waiting for host approval.");
       setTimeout(() => setToast(""), 3500);
       await onRefresh();
     } catch {
-      setError("Network error while submitting song.");
+      setError("Network error while adding song.");
     } finally {
       setSubmitting(false);
     }
@@ -168,25 +168,21 @@ export function PlaylistTab({
 
   return (
     <div className="space-y-4">
-      {/* Editorial Vinyl Sleeve Header */}
-      <div className="rounded-2xl bg-[#143B2B] border border-white/15 p-5 text-[#F4F0E6] space-y-4">
+      {/* Header Card */}
+      <div className="rounded-2xl bg-[#0E2A1F] p-5 text-white space-y-4 shadow-sm">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#C8F558] flex items-center gap-1.5">
-              <Lock className="h-3 w-3" />
-              SECRET PLAYLIST
-            </p>
-            <h2 className="font-display text-2xl font-extrabold tracking-tight mt-0.5">
-              Flux Babies Playlist
+          <div className="space-y-1">
+            <h2 className="font-display text-xl font-bold tracking-tight">
+              Picnic Playlist
             </h2>
-            <p className="text-xs text-[#F4F0E6]/75 mt-1">
-              {data.playlist.remainingQuota} of {data.event.maxSongsPerGuest}{" "}
-              secret drops remaining. Submitters stay hidden until we play{" "}
-              <em>Who Dropped This Track?</em>
+            <p className="text-xs text-white/75 leading-relaxed">
+              Add up to {data.event.maxSongsPerGuest} songs you love (
+              {data.playlist.remainingQuota} left). Nobody knows who picked
+              what.
             </p>
           </div>
-          <span className="font-mono text-xs font-bold border border-[#C8F558]/40 text-[#C8F558] px-2.5 py-1 rounded shrink-0">
-            {data.playlist.approvedSongs.length} TRACKS
+          <span className="rounded-full bg-white/12 px-2.5 py-1 text-xs font-semibold text-white shrink-0 tabular-nums">
+            {data.playlist.approvedSongs.length} songs
           </span>
         </div>
 
@@ -194,18 +190,18 @@ export function PlaylistTab({
           {data.event.playlistSubmissionsOpen && (
             <motion.button
               type="button"
-              whileTap={{ scale: 0.97 }}
+              whileTap={{ scale: 0.98 }}
               disabled={data.playlist.remainingQuota <= 0}
               onClick={() => {
                 resetSheetForm();
                 setSheetOpen(true);
               }}
-              className="flex-1 min-h-12 rounded-xl bg-[#C8F558] text-[#0B2118] font-display font-extrabold text-sm px-4 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              className="flex-1 h-11 rounded-xl bg-white text-[#0E2A1F] hover:bg-neutral-100 font-semibold text-sm px-4 flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer transition"
             >
               <Plus className="h-4 w-4" />
               {data.playlist.remainingQuota > 0
-                ? "Drop Secret Spotify Track"
-                : `${data.event.maxSongsPerGuest} Secret Drops Used`}
+                ? "Add a Song"
+                : `All ${data.event.maxSongsPerGuest} Songs Added`}
             </motion.button>
           )}
           {data.event.spotifyPlaylistUrl && (
@@ -213,25 +209,25 @@ export function PlaylistTab({
               href={data.event.spotifyPlaylistUrl}
               target="_blank"
               rel="noreferrer"
-              className="min-h-12 rounded-xl border border-white/20 hover:bg-white/10 text-[#F4F0E6] font-mono font-bold text-xs px-4 flex items-center justify-center gap-2"
+              className="h-11 rounded-xl bg-white/12 hover:bg-white/20 text-white font-semibold text-xs px-4 flex items-center justify-center gap-1.5 transition"
             >
-              SPOTIFY
-              <ExternalLink className="h-3.5 w-3.5 text-[#C8F558]" />
+              Spotify
+              <ExternalLink className="h-3.5 w-3.5" />
             </a>
           )}
         </div>
       </div>
 
       {toast && (
-        <div className="rounded-xl bg-[#C8F558] text-[#0B2118] px-4 py-3 text-xs font-bold flex items-center gap-2">
-          <Check className="h-4 w-4" />
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 text-xs font-semibold flex items-center gap-2">
+          <Check className="h-4 w-4 shrink-0" />
           {toast}
         </div>
       )}
 
       {/* Official Embedded Spotify Player */}
       {embedUrl && (
-        <div className="rounded-2xl bg-[#0B2118] border border-white/15 overflow-hidden p-2">
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden p-2">
           <iframe
             title="Flux Babies Spotify Playlist"
             src={embedUrl}
@@ -244,79 +240,81 @@ export function PlaylistTab({
         </div>
       )}
 
-      {/* Guest's Own 3 Secret Drops */}
+      {/* Guest's Own Picks */}
       {data.playlist.mySubmissions.length > 0 && (
-        <div className="rounded-2xl bg-[#143B2B] border border-[#C8F558]/35 p-4 space-y-2.5 text-[#F4F0E6]">
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4 space-y-2.5">
           <div className="flex items-center justify-between">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#C8F558] flex items-center gap-1.5">
-              <Lock className="h-3 w-3" />
-              YOUR {data.event.maxSongsPerGuest} SECRET DROPS
+            <p className="text-xs font-semibold text-[#111827] flex items-center gap-1.5">
+              <Lock className="h-3.5 w-3.5 text-[#0E2A1F]" />
+              Your secret picks
             </p>
-            <span className="font-mono text-[10px] text-[#F4F0E6]/70">
-              ONLY YOU SEE THIS
-            </span>
+            <span className="text-[11px] text-[#6B7280]">Only you see this</span>
           </div>
-          {data.playlist.mySubmissions.map((s) => (
-            <div
-              key={s.id}
-              className="rounded-xl bg-[#0B2118] px-3 py-2.5 flex items-center justify-between gap-2.5 text-xs"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {s.artworkUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={s.artworkUrl}
-                    alt={s.title}
-                    className="h-9 w-9 rounded object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="h-9 w-9 rounded bg-[#143B2B] flex items-center justify-center shrink-0">
-                    <Disc3 className="h-4 w-4 text-[#C8F558]" />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <p className="font-semibold truncate">{s.title}</p>
-                  <p className="text-[#F4F0E6]/65 truncate">{s.artist}</p>
-                </div>
-              </div>
-              <span
-                className={`shrink-0 rounded-md px-2.5 py-1 font-mono text-[10px] font-bold uppercase flex items-center gap-1 ${
-                  s.status === "approved"
-                    ? "bg-[#C8F558] text-[#0B2118]"
-                    : s.status === "pending"
-                    ? "bg-[#C8F558]/20 text-[#C8F558]"
-                    : "bg-red-500/20 text-red-200"
-                }`}
+          <div className="space-y-2">
+            {data.playlist.mySubmissions.map((s) => (
+              <div
+                key={s.id}
+                className="rounded-xl bg-[#F4F5F6] px-3 py-2.5 flex items-center justify-between gap-2.5 text-xs"
               >
-                {s.status === "pending" ? (
-                  <Clock className="h-3 w-3" />
-                ) : s.status === "approved" ? (
-                  <Check className="h-3 w-3" />
-                ) : (
-                  <X className="h-3 w-3" />
-                )}
-                {s.status === "approved"
-                  ? "Approved"
-                  : s.status === "pending"
-                  ? "In Review"
-                  : "Rejected"}
-              </span>
-            </div>
-          ))}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {s.artworkUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={s.artworkUrl}
+                      alt={s.title}
+                      className="h-9 w-9 rounded-lg object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="h-9 w-9 rounded-lg bg-[#0E2A1F]/10 text-[#0E2A1F] flex items-center justify-center shrink-0">
+                      <Music className="h-4 w-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#111827] truncate">
+                      {s.title}
+                    </p>
+                    <p className="text-[#6B7280] truncate">{s.artist}</p>
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold flex items-center gap-1 ${
+                    s.status === "approved"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : s.status === "pending"
+                      ? "bg-amber-50 text-amber-700"
+                      : "bg-red-50 text-red-700"
+                  }`}
+                >
+                  {s.status === "pending" ? (
+                    <Clock className="h-3 w-3" />
+                  ) : s.status === "approved" ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <X className="h-3 w-3" />
+                  )}
+                  {s.status === "approved"
+                    ? "Approved"
+                    : s.status === "pending"
+                    ? "Pending"
+                    : "Declined"}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {/* Category Filter Pills */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+      <div className="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
         {CATEGORIES.map((c) => (
           <button
             key={c.key}
             type="button"
             onClick={() => setFilter(c.key)}
-            className={`shrink-0 min-h-9 rounded-lg px-3.5 font-mono text-[11px] font-bold uppercase tracking-wider transition cursor-pointer ${
+            className={`shrink-0 h-8 rounded-full px-3.5 text-xs font-medium transition cursor-pointer ${
               filter === c.key
-                ? "bg-[#C8F558] text-[#0B2118]"
-                : "bg-[#143B2B] text-[#F4F0E6]/80 border border-white/15"
+                ? "bg-[#0E2A1F] text-white"
+                : "bg-white text-[#4B5563] border border-[#E5E7EB] hover:bg-neutral-50"
             }`}
           >
             {c.label}
@@ -324,18 +322,16 @@ export function PlaylistTab({
         ))}
       </div>
 
-      {/* Anonymous Numbered Crew Setlist (NO submitters, NO voting) */}
+      {/* Anonymous Playlist */}
       {filteredSongs.length > 0 ? (
-        <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 divide-y divide-[#111827]/12 overflow-hidden">
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F3F4F6] overflow-hidden">
           {filteredSongs.map((song, idx) => (
-            <motion.div
+            <div
               key={song.id}
-              layout
-              transition={{ type: "spring", stiffness: 420, damping: 34 }}
-              className="px-4 py-3.5 flex items-center justify-between gap-3 bg-[#F4F0E6]"
+              className="px-4 py-3 flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <span className="font-mono text-sm font-bold text-[#0B2118]/50 tabular-nums shrink-0">
+                <span className="font-mono text-xs font-semibold text-[#9CA3AF] tabular-nums w-5 shrink-0">
                   {String(idx + 1).padStart(2, "0")}
                 </span>
                 {song.artworkUrl ? (
@@ -343,30 +339,29 @@ export function PlaylistTab({
                   <img
                     src={song.artworkUrl}
                     alt={song.title}
-                    className="h-10 w-10 rounded-lg object-cover shrink-0 border border-[#111827]/10"
+                    className="h-10 w-10 rounded-lg object-cover shrink-0 border border-[#E5E7EB]"
                   />
                 ) : (
-                  <div className="h-10 w-10 rounded-lg bg-[#0B2118] text-[#C8F558] flex items-center justify-center shrink-0">
+                  <div className="h-10 w-10 rounded-lg bg-[#F4F5F6] text-[#0E2A1F] flex items-center justify-center shrink-0">
                     <Disc3 className="h-4 w-4" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] font-bold tracking-wider text-[#143B2B]">
+                  <p className="font-semibold text-sm text-[#111827] truncate leading-snug">
+                    {song.title}
+                  </p>
+                  <div className="flex items-center gap-1.5 text-xs text-[#6B7280] mt-0.5">
+                    <span className="truncate">{song.artist}</span>
+                    <span>·</span>
+                    <span className="shrink-0">
                       {CATEGORY_LABEL[song.category]}
                     </span>
                     {song.isMine && (
-                      <span className="rounded bg-[#0B2118] text-[#C8F558] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase">
-                        YOUR DROP
+                      <span className="rounded-full bg-emerald-50 text-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold shrink-0">
+                        Yours
                       </span>
                     )}
                   </div>
-                  <p className="font-display font-bold text-base truncate leading-snug">
-                    {song.title}
-                  </p>
-                  <p className="text-xs text-[#4B5563] truncate">
-                    {song.artist}
-                  </p>
                 </div>
               </div>
 
@@ -376,21 +371,22 @@ export function PlaylistTab({
                   target="_blank"
                   rel="noreferrer"
                   aria-label={`Open ${song.title} on Spotify`}
-                  className="shrink-0 h-10 w-10 rounded-xl bg-[#E5DFD0] hover:bg-[#d8d0bc] text-[#0B2118] flex items-center justify-center"
+                  className="shrink-0 h-9 w-9 rounded-xl bg-[#F4F5F6] hover:bg-[#E5E7EB] text-[#111827] flex items-center justify-center transition"
                 >
                   <ExternalLink className="h-4 w-4" />
                 </a>
               )}
-            </motion.div>
+            </div>
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl bg-[#143B2B]/70 border border-white/15 p-6 text-center text-sm text-[#F4F0E6]/75">
-          No approved tracks in this slot yet. Drop a secret track!
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-6 text-center text-sm text-[#6B7280]">
+          No songs in this vibe yet. Tap &ldquo;+ Add a Song&rdquo; to kick it
+          off.
         </div>
       )}
 
-      {/* Spring-Physics Zero-Typing Spotify Paste Sheet (portaled above iframes/headers) */}
+      {/* Add Song Bottom Sheet */}
       {typeof document !== "undefined" &&
         createPortal(
           <AnimatePresence>
@@ -399,45 +395,47 @@ export function PlaylistTab({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center"
+                onClick={() => setSheetOpen(false)}
+                className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center"
               >
                 <motion.div
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
-                  transition={{ type: "spring", stiffness: 320, damping: 32 }}
-                  className="w-full max-w-[440px] rounded-t-3xl sm:rounded-2xl bg-[#F4F0E6] text-[#111827] p-5 pb-8 max-h-[90vh] overflow-y-auto space-y-4"
+                  transition={{ type: "spring", stiffness: 360, damping: 34 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-[430px] rounded-t-3xl sm:rounded-2xl bg-white text-[#111827] p-5 pb-8 max-h-[90dvh] overflow-y-auto space-y-4 shadow-xl"
                 >
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="font-mono text-[10px] uppercase tracking-widest text-[#4B5563]">
-                        SECRET DROP ({data.playlist.remainingQuota} LEFT)
+                      <p className="text-xs font-medium text-[#6B7280]">
+                        {data.playlist.remainingQuota} left · stays anonymous
                       </p>
-                      <h3 className="font-display text-xl font-extrabold">
-                        Paste a Spotify Track Link
+                      <h3 className="font-display text-lg font-bold">
+                        Add a Song
                       </h3>
                     </div>
                     <button
                       type="button"
                       onClick={() => setSheetOpen(false)}
                       aria-label="Close song form"
-                      className="h-10 w-10 rounded-xl bg-[#E5DFD0] flex items-center justify-center cursor-pointer"
+                      className="h-9 w-9 rounded-full bg-[#F4F5F6] hover:bg-[#E5E7EB] flex items-center justify-center cursor-pointer"
                     >
-                      <X className="h-5 w-5" />
+                      <X className="h-4 w-4" />
                     </button>
                   </div>
 
                   <form onSubmit={handleSubmit} className="space-y-3.5">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <label
                         htmlFor="song-spotify"
-                        className="text-xs font-semibold text-[#4B5563]"
+                        className="block text-xs font-medium text-[#4B5563]"
                       >
                         Spotify Track Link
                       </label>
                       <div className="flex gap-2">
                         <div className="relative flex-1">
-                          <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#4B5563]" />
+                          <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280]" />
                           <input
                             id="song-spotify"
                             type="url"
@@ -450,43 +448,40 @@ export function PlaylistTab({
                               }
                             }}
                             placeholder="https://open.spotify.com/track/..."
-                            className="w-full min-h-12 rounded-xl bg-white border border-[#111827]/15 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2118]"
+                            className="w-full h-11 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] pl-9 pr-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
                           />
                         </div>
                         <button
                           type="button"
                           disabled={resolving || !spotifyUrl.trim()}
                           onClick={() => void resolveSpotifyLink(spotifyUrl)}
-                          className="shrink-0 min-h-12 rounded-xl bg-[#0B2118] text-[#C8F558] px-3.5 font-mono text-xs font-bold uppercase disabled:opacity-50 cursor-pointer"
+                          className="shrink-0 h-11 rounded-xl bg-[#0E2A1F] text-white px-3.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
                           {resolving ? "..." : "Fetch"}
                         </button>
                       </div>
                     </div>
 
-                    {/* Live Track Preview Card */}
+                    {/* Clean Track Preview Card (No Sparkles / No Auto-Detected Badge) */}
                     {(title || artworkUrl) && (
-                      <div className="rounded-xl bg-[#0B2118] text-[#F4F0E6] p-3.5 flex items-center gap-3">
+                      <div className="rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] p-3 flex items-center gap-3">
                         {artworkUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={artworkUrl}
-                            alt={title || "Spotify Track"}
+                            alt={title || "Song artwork"}
                             className="h-12 w-12 rounded-lg object-cover shrink-0"
                           />
                         ) : (
-                          <div className="h-12 w-12 rounded-lg bg-[#143B2B] flex items-center justify-center shrink-0">
-                            <Disc3 className="h-5 w-5 text-[#C8F558]" />
+                          <div className="h-12 w-12 rounded-lg bg-[#0E2A1F]/10 text-[#0E2A1F] flex items-center justify-center shrink-0">
+                            <Music className="h-5 w-5" />
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="font-mono text-[9px] uppercase tracking-widest text-[#C8F558] flex items-center gap-1">
-                            <Sparkles className="h-3 w-3" /> AUTO-DETECTED TRACK
+                          <p className="font-semibold text-sm text-[#111827] truncate">
+                            {title || "Song Ready"}
                           </p>
-                          <p className="font-display font-bold text-sm truncate">
-                            {title || "Track Ready"}
-                          </p>
-                          <p className="text-xs text-[#F4F0E6]/75 truncate">
+                          <p className="text-xs text-[#6B7280] truncate">
                             {artist || "Enter artist below"}
                           </p>
                         </div>
@@ -494,17 +489,17 @@ export function PlaylistTab({
                     )}
 
                     {resolveNote && (
-                      <p className="rounded-xl bg-white border border-[#111827]/15 px-3 py-2 text-xs text-[#4B5563]">
+                      <p className="rounded-xl bg-[#F4F5F6] px-3 py-2 text-xs text-[#4B5563]">
                         {resolveNote}
                       </p>
                     )}
 
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <label
                         htmlFor="song-cat"
-                        className="text-xs font-semibold text-[#4B5563]"
+                        className="block text-xs font-medium text-[#4B5563]"
                       >
-                        Picnic Moment *
+                        Moment
                       </label>
                       <select
                         id="song-cat"
@@ -512,10 +507,10 @@ export function PlaylistTab({
                         onChange={(e) =>
                           setCategory(e.target.value as SongCategory)
                         }
-                        className="w-full min-h-12 rounded-xl bg-white border border-[#111827]/15 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2118]"
+                        className="w-full h-11 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
                       >
                         <option value="arrival">Arrival &amp; Warm-Up</option>
-                        <option value="food">Food &amp; Conversation</option>
+                        <option value="food">Food &amp; Chill</option>
                         <option value="games">Games &amp; Energy</option>
                         <option value="throwbacks">Throwbacks</option>
                         <option value="wind_down">Wind-Down</option>
@@ -526,43 +521,43 @@ export function PlaylistTab({
                       <button
                         type="button"
                         onClick={() => setManualOpen(true)}
-                        className="text-xs font-mono font-bold underline text-[#143B2B] cursor-pointer"
+                        className="text-xs font-semibold text-[#0E2A1F] hover:underline cursor-pointer"
                       >
-                        Enter or edit title &amp; artist manually
+                        Type or edit song title &amp; artist manually
                       </button>
                     ) : (
                       <div className="space-y-3 pt-1">
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <label
                             htmlFor="song-title"
-                            className="text-xs font-semibold text-[#4B5563]"
+                            className="block text-xs font-medium text-[#4B5563]"
                           >
-                            Track Title *
+                            Song Title
                           </label>
                           <input
                             id="song-title"
                             required
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
-                            placeholder="e.g. Unavailable"
-                            className="w-full min-h-12 rounded-xl bg-white border border-[#111827]/15 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2118]"
+                            placeholder="e.g. Essence"
+                            className="w-full h-11 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
                           />
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <label
                             htmlFor="song-artist"
-                            className="text-xs font-semibold text-[#4B5563]"
+                            className="block text-xs font-medium text-[#4B5563]"
                           >
-                            Artist *
+                            Artist
                           </label>
                           <input
                             id="song-artist"
                             required
                             value={artist}
                             onChange={(e) => setArtist(e.target.value)}
-                            placeholder="e.g. Davido"
-                            className="w-full min-h-12 rounded-xl bg-white border border-[#111827]/15 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2118]"
+                            placeholder="e.g. Wizkid ft. Tems"
+                            className="w-full h-11 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
                           />
                         </div>
                       </div>
@@ -576,11 +571,11 @@ export function PlaylistTab({
 
                     <motion.button
                       type="submit"
-                      whileTap={{ scale: 0.97 }}
+                      whileTap={{ scale: 0.98 }}
                       disabled={submitting || resolving}
-                      className="w-full min-h-12 rounded-xl bg-[#0B2118] text-[#C8F558] font-display text-base font-bold disabled:opacity-50 cursor-pointer"
+                      className="w-full h-12 rounded-xl bg-[#0E2A1F] hover:bg-[#163C2D] text-white font-semibold text-sm disabled:opacity-50 cursor-pointer transition"
                     >
-                      {submitting ? "Dropping..." : "Lock Secret Track"}
+                      {submitting ? "Adding..." : "Add to Playlist"}
                     </motion.button>
                   </form>
                 </motion.div>

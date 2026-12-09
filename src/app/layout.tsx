@@ -25,17 +25,20 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Flux Babies — Dec 23 Picnic OS",
+  title: "Flux Babies",
   description:
-    "Live picnic operating system for Flux Babies at Ndubuisi Kanu Park, Ikeja, Lagos.",
+    "Flux Babies end-of-year picnic on December 23 at Ndubuisi Kanu Park, Ikeja.",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "Flux Babies",
   },
   icons: {
-    icon: "/icon-192.svg",
-    apple: "/icon-192.svg",
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icon-192.png",
   },
 };
 
@@ -43,7 +46,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: "#0B2118",
+  themeColor: "#0E2A1F",
 };
 
 export default function RootLayout({
@@ -56,7 +59,7 @@ export default function RootLayout({
       lang="en"
       className={`${bricolage.variable} ${jakarta.variable} ${jetbrains.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#0B2118] text-[#111827] font-sans selection:bg-[#C8F558] selection:text-[#0B2118]">
+      <body className="min-h-full bg-[#F4F5F6] text-[#111827] font-sans selection:bg-[#0E2A1F] selection:text-white">
         {children}
       </body>
     </html>

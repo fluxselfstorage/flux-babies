@@ -34,51 +34,53 @@ export function LeaderboardAwardsSection({
   return (
     <div className="space-y-4">
       {/* Live Leaderboard */}
-      <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-[#111827]/12 flex items-center justify-between gap-2">
+      <div className="rounded-2xl bg-white text-[#111827] border border-[#E5E7EB] overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Trophy className="h-4 w-4 text-[#0B2118]" />
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#0B2118]">
-              LIVE LEADERBOARD
+            <Trophy className="h-4 w-4 text-[#0E2A1F]" />
+            <span className="text-xs font-semibold text-[#111827]">
+              Leaderboard
             </span>
           </div>
           {data.leaderboard.visible && (
-            <div className="flex rounded-lg bg-[#E5DFD0] p-0.5 text-[10px] font-mono font-bold">
+            <div className="flex rounded-lg bg-[#F4F5F6] p-0.5 text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setBoardMode("teams")}
-                className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                  boardMode === "teams" ? "bg-[#0B2118] text-[#C8F558]" : ""
+                className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
+                  boardMode === "teams"
+                    ? "bg-[#0E2A1F] text-white"
+                    : "text-[#4B5563]"
                 }`}
               >
-                TEAMS
+                Teams
               </button>
               <button
                 type="button"
                 onClick={() => setBoardMode("individuals")}
-                className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
                   boardMode === "individuals"
-                    ? "bg-[#0B2118] text-[#C8F558]"
-                    : ""
+                    ? "bg-[#0E2A1F] text-white"
+                    : "text-[#4B5563]"
                 }`}
               >
-                SOLO
+                Solo
               </button>
             </div>
           )}
         </div>
 
         {!data.leaderboard.visible ? (
-          <p className="p-4 text-xs text-[#4B5563]">
-            Leaderboard is paused for suspense by the organiser!
+          <p className="p-4 text-xs text-[#6B7280]">
+            Scores are hidden right now by the host.
           </p>
         ) : boardMode === "teams" ? (
           data.leaderboard.teams.length === 0 ? (
-            <p className="p-4 text-xs text-[#4B5563]">
-              Team rankings appear once teams are revealed.
+            <p className="p-4 text-xs text-[#6B7280]">
+              Team standings show up once teams are revealed.
             </p>
           ) : (
-            <div className="divide-y divide-[#111827]/10">
+            <div className="divide-y divide-[#F3F4F6]">
               {data.leaderboard.teams.map((t, idx) => (
                 <motion.div
                   key={t.teamId}
@@ -86,18 +88,18 @@ export function LeaderboardAwardsSection({
                   className="px-4 py-3 flex items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono text-xs font-bold text-[#4B5563]">
-                      0{idx + 1}
+                    <span className="font-mono text-xs font-semibold text-[#9CA3AF]">
+                      {String(idx + 1).padStart(2, "0")}
                     </span>
                     <span
-                      className="h-3 w-3 rounded-xs shrink-0"
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: t.color }}
                     />
-                    <span className="font-display font-bold text-sm truncate">
+                    <span className="font-semibold text-sm truncate">
                       {t.name}
                     </span>
                   </div>
-                  <span className="font-mono text-sm font-extrabold text-[#0B2118] tabular-nums">
+                  <span className="font-mono text-sm font-bold text-[#0E2A1F] tabular-nums">
                     {t.points} pts
                   </span>
                 </motion.div>
@@ -105,11 +107,11 @@ export function LeaderboardAwardsSection({
             </div>
           )
         ) : data.leaderboard.individuals.length === 0 ? (
-          <p className="p-4 text-xs text-[#4B5563]">
+          <p className="p-4 text-xs text-[#6B7280]">
             No individual points scored yet.
           </p>
         ) : (
-          <div className="divide-y divide-[#111827]/10">
+          <div className="divide-y divide-[#F3F4F6]">
             {data.leaderboard.individuals.map((p, idx) => (
               <motion.div
                 key={p.guestId}
@@ -117,14 +119,14 @@ export function LeaderboardAwardsSection({
                 className="px-4 py-3 flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="font-mono text-xs font-bold text-[#4B5563]">
+                  <span className="font-mono text-xs font-semibold text-[#9CA3AF]">
                     {String(idx + 1).padStart(2, "0")}
                   </span>
-                  <span className="font-semibold text-sm truncate">
+                  <span className="font-medium text-sm truncate">
                     {p.displayName}
                   </span>
                 </div>
-                <span className="font-mono text-sm font-extrabold text-[#0B2118] tabular-nums">
+                <span className="font-mono text-sm font-bold text-[#0E2A1F] tabular-nums">
                   {p.points} pts
                 </span>
               </motion.div>
@@ -133,41 +135,39 @@ export function LeaderboardAwardsSection({
         )}
       </div>
 
-      {/* Flux Babies Awards */}
-      <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-[#111827]/12 flex items-center justify-between gap-2">
+      {/* Awards */}
+      <div className="rounded-2xl bg-white text-[#111827] border border-[#E5E7EB] overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Award className="h-4 w-4 text-[#0B2118]" />
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#0B2118]">
-              FLUX BABIES AWARDS
+            <Award className="h-4 w-4 text-[#0E2A1F]" />
+            <span className="text-xs font-semibold text-[#111827]">
+              Picnic Awards
             </span>
           </div>
           {data.event.awardsVotingOpen && (
-            <span className="rounded bg-[#C8F558] text-[#0B2118] px-2 py-0.5 font-mono text-[10px] font-bold uppercase">
-              VOTING OPEN
+            <span className="rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold">
+              Voting Open
             </span>
           )}
         </div>
 
-        <div className="divide-y divide-[#111827]/12">
+        <div className="divide-y divide-[#F3F4F6]">
           {data.awards.map((award) => (
             <div key={award.id} className="p-4 space-y-2.5">
               <div>
-                <h4 className="font-display font-extrabold text-base tracking-tight">
+                <h4 className="font-semibold text-sm text-[#111827]">
                   {award.title}
                 </h4>
-                <p className="text-xs text-[#4B5563]">{award.description}</p>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  {award.description}
+                </p>
               </div>
 
               {award.isRevealed && award.winnerName && (
-                <motion.div
-                  initial={{ scale: 0.94, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  className="rounded-xl bg-[#C8F558] text-[#0B2118] px-3.5 py-2.5 flex items-center justify-between font-display font-extrabold text-sm"
-                >
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] px-3.5 py-2.5 flex items-center justify-between font-semibold text-sm">
                   <span>Winner: {award.winnerName}</span>
-                  <Trophy className="h-4 w-4" />
-                </motion.div>
+                  <Trophy className="h-4 w-4 text-emerald-700" />
+                </div>
               )}
 
               {data.event.awardsVotingOpen && !award.isRevealed && (
@@ -181,9 +181,9 @@ export function LeaderboardAwardsSection({
                         void handleAwardVote(award.id, e.target.value);
                       }
                     }}
-                    className="flex-1 min-h-10 rounded-xl bg-white border border-[#111827]/15 px-3 text-xs font-semibold"
+                    className="flex-1 h-10 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3 text-xs font-medium"
                   >
-                    <option value="">Vote for a crew member...</option>
+                    <option value="">Vote for someone...</option>
                     {nominees.map((g) => (
                       <option key={g.id} value={g.id}>
                         {g.displayName}
@@ -191,7 +191,7 @@ export function LeaderboardAwardsSection({
                     ))}
                   </select>
                   {award.myNomineeGuestId && (
-                    <span className="h-9 w-9 rounded-xl bg-[#0B2118] text-[#C8F558] flex items-center justify-center shrink-0">
+                    <span className="h-9 w-9 rounded-xl bg-[#0E2A1F] text-white flex items-center justify-center shrink-0">
                       <Check className="h-4 w-4" />
                     </span>
                   )}

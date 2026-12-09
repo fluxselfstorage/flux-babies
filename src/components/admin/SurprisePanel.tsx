@@ -1,12 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Play, Plus, Sparkles, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Play, Plus, Trash2, XCircle } from "lucide-react";
 import type {
   AdminDashboardDTO,
   SurpriseCategory,
   SurpriseTargetType,
 } from "@/lib/types";
+import {
+  BTN_DESTRUCTIVE,
+  BTN_ICON_DESTRUCTIVE,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_CLS,
+  INPUT_CLS,
+  LABEL_CLS,
+  TEXTAREA_CLS,
+} from "@/components/admin/AdminUi";
 
 export function SurprisePanel({
   data,
@@ -62,76 +72,87 @@ export function SurprisePanel({
 
   return (
     <div className="space-y-5">
-      {/* Create New Surprise */}
-      <form
-        onSubmit={handleCreate}
-        className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-3.5"
-      >
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-[#143B2B]" />
+      <form onSubmit={handleCreate} className={`${CARD_CLS} space-y-4`}>
+        <div>
+          <h2 className="font-display text-base font-bold text-neutral-900">
+            Surprise Drop
+          </h2>
+          <p className="text-xs text-neutral-500">
+            Send a surprise challenge, seat swap, or spotlight straight to guest
+            phones.
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="surprise-title" className={LABEL_CLS}>
+            Title
+          </label>
+          <input
+            id="surprise-title"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Everyone Switch Seats"
+            className={INPUT_CLS}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="surprise-prompt" className={LABEL_CLS}>
+            Instructions
+          </label>
+          <textarea
+            id="surprise-prompt"
+            required
+            rows={2}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="What should everyone do right now?"
+            className={TEXTAREA_CLS}
+          />
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-3">
           <div>
-            <h2 className="font-display text-xl font-extrabold">
-              Surprise Controller
-            </h2>
-            <p className="text-xs text-[#4B5563]">
-              Drop spontaneous activities, mystery swaps, or DJ takeovers
-              straight onto guest screens.
-            </p>
+            <label htmlFor="surprise-category" className={LABEL_CLS}>
+              Category
+            </label>
+            <select
+              id="surprise-category"
+              value={category}
+              onChange={(e) =>
+                setCategory(e.target.value as SurpriseCategory)
+              }
+              className={INPUT_CLS}
+            >
+              <option value="icebreaker">Icebreaker</option>
+              <option value="swap">Team / Seat Swap</option>
+              <option value="mystery">Mystery Challenge</option>
+              <option value="music">Music Takeover</option>
+              <option value="challenge">Quick Challenge</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="surprise-target" className={LABEL_CLS}>
+              Who Gets Picked
+            </label>
+            <select
+              id="surprise-target"
+              value={targetType}
+              onChange={(e) =>
+                setTargetType(e.target.value as SurpriseTargetType)
+              }
+              className={INPUT_CLS}
+            >
+              <option value="all">Everyone</option>
+              <option value="random_guest">1 Random Checked-In Guest</option>
+              <option value="random_pair">Random Checked-In Pair</option>
+            </select>
           </div>
         </div>
 
-        <input
-          required
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Surprise title (e.g. Everyone Switch Seats!)"
-          className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-        />
-
-        <textarea
-          required
-          rows={2}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="What should guests do right now?"
-          className="w-full rounded-2xl bg-white border border-[#EAE5D9] p-3.5 text-sm"
-        />
-
-        <div className="grid sm:grid-cols-2 gap-3">
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as SurpriseCategory)}
-            className="min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-          >
-            <option value="icebreaker">Icebreaker</option>
-            <option value="swap">Team / Seat Swap</option>
-            <option value="mystery">Mystery Challenge</option>
-            <option value="music">Music Takeover</option>
-            <option value="challenge">Quick Challenge</option>
-          </select>
-
-          <select
-            value={targetType}
-            onChange={(e) =>
-              setTargetType(e.target.value as SurpriseTargetType)
-            }
-            className="min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-          >
-            <option value="all">Target: Everyone</option>
-            <option value="random_guest">
-              Target: 1 Random Checked-In Guest
-            </option>
-            <option value="random_pair">
-              Target: Random Checked-In Pair
-            </option>
-          </select>
-        </div>
-
-        <button
-          type="submit"
-          disabled={busyId !== null}
-          className="min-h-12 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-sm px-5 inline-flex items-center gap-2 cursor-pointer"
-        >
+        <button type="submit" disabled={busyId !== null} className={BTN_PRIMARY}>
           <Plus className="h-4 w-4" />
           Save Surprise Draft
         </button>
@@ -147,18 +168,24 @@ export function SurprisePanel({
           return (
             <div
               key={s.id}
-              className={`rounded-3xl p-5 space-y-3 border ${
+              className={`rounded-xl p-5 space-y-3 border ${
                 isActive
-                  ? "bg-[#BEF264] text-[#091C14] border-[#091C14]"
-                  : "bg-[#F7F5EE] text-[#111827] border-transparent"
+                  ? "bg-emerald-50/70 border-[#0E2A1F]"
+                  : "bg-white border-neutral-200"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[#0E2A1F] text-[#BEF264] px-2.5 py-0.5 text-[10px] font-mono uppercase font-bold">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
+                      isActive
+                        ? "bg-[#0E2A1F] text-white"
+                        : "bg-neutral-100 text-neutral-700"
+                    }`}
+                  >
                     {s.status}
                   </span>
-                  <span className="text-xs font-mono uppercase text-[#4B5563]">
+                  <span className="text-xs text-neutral-500 capitalize">
                     {s.category} · {s.targetType.replace("_", " ")}
                   </span>
                 </div>
@@ -172,21 +199,21 @@ export function SurprisePanel({
                     });
                     await onRefresh();
                   }}
-                  className="h-8 w-8 rounded-xl bg-black/10 flex items-center justify-center cursor-pointer"
+                  className={`${BTN_ICON_DESTRUCTIVE} h-8 w-8`}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
 
               <div>
-                <h3 className="font-display text-lg font-extrabold">
+                <h3 className="font-display text-base font-bold text-neutral-900">
                   {s.title}
                 </h3>
-                <p className="text-sm mt-1 opacity-85">{s.prompt}</p>
+                <p className="text-sm text-neutral-600 mt-0.5">{s.prompt}</p>
               </div>
 
               {targetNames.length > 0 && (
-                <p className="text-xs font-bold">
+                <p className="text-xs font-semibold text-[#0E2A1F]">
                   Picked: {targetNames.join(" & ")}
                 </p>
               )}
@@ -197,10 +224,10 @@ export function SurprisePanel({
                     type="button"
                     disabled={busyId === s.id}
                     onClick={() => void handleAction(s.id, "trigger")}
-                    className="min-h-11 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-xs px-4 inline-flex items-center gap-1.5 cursor-pointer"
+                    className={BTN_PRIMARY}
                   >
                     <Play className="h-3.5 w-3.5" />
-                    Trigger Live Now
+                    Send Live Now
                   </button>
                 ) : (
                   <>
@@ -208,18 +235,18 @@ export function SurprisePanel({
                       type="button"
                       disabled={busyId === s.id}
                       onClick={() => void handleAction(s.id, "complete")}
-                      className="min-h-11 rounded-2xl bg-[#091C14] text-[#BEF264] font-display font-bold text-xs px-4 inline-flex items-center gap-1.5 cursor-pointer"
+                      className={BTN_SECONDARY}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <CheckCircle2 className="h-4 w-4" />
                       End Surprise
                     </button>
                     <button
                       type="button"
                       disabled={busyId === s.id}
                       onClick={() => void handleAction(s.id, "cancel")}
-                      className="min-h-11 rounded-2xl bg-red-600 text-white font-display font-bold text-xs px-4 inline-flex items-center gap-1.5 cursor-pointer"
+                      className={BTN_DESTRUCTIVE}
                     >
-                      <XCircle className="h-3.5 w-3.5" />
+                      <XCircle className="h-4 w-4" />
                       Cancel
                     </button>
                   </>

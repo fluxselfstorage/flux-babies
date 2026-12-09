@@ -2,31 +2,35 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CalendarClock,
   Camera,
   Check,
+  CheckCircle2,
+  ChevronRight,
   ExternalLink,
   Gamepad2,
   Home,
+  Landmark,
   Lock,
   LogOut,
   MapPin,
   Megaphone,
   MoreHorizontal,
   Music,
-  QrCode,
+  Shield,
   Shirt,
+  Smartphone,
   Users,
-  Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
 import { useLiveEventSync } from "@/hooks/useLiveEventSync";
 import type { GuestDashboardDTO, RsvpStatus } from "@/lib/types";
 import { CountdownCard } from "@/components/guest/CountdownCard";
 import { ContributionAccountCard } from "@/components/guest/ContributionAccountCard";
-import { FestivalPassCard } from "@/components/guest/FestivalPassCard";
 import { ScreenDownOverlay } from "@/components/guest/ScreenDownOverlay";
 import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { TeamRevealCard } from "@/components/guest/TeamRevealCard";
@@ -39,6 +43,27 @@ import { LeaderboardAwardsSection } from "@/components/guest/LeaderboardAwardsSe
 import { TimeCapsuleRecap } from "@/components/guest/TimeCapsuleRecap";
 
 type NavTab = "home" | "games" | "people" | "playlist" | "more";
+type HomeModal = null | "rsvp" | "mission" | "pay";
+
+function getFirstName(fullName: string): string {
+  const clean = fullName.trim();
+  if (!clean) return "Friend";
+  return clean.split(/\s+/)[0];
+}
+
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "FB";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatRsvpLabel(status: RsvpStatus): string {
+  if (status === "going") return "Going";
+  if (status === "maybe") return "Maybe";
+  if (status === "not_going") return "Out";
+  return "Pending";
+}
 
 export function GuestDashboard({
   initialData,
@@ -46,7 +71,7 @@ export function GuestDashboard({
   initialData: GuestDashboardDTO;
 }) {
   const router = useRouter();
-  const { data, isOnline, isSyncing, isUsingCache, refresh } = useLiveEventSync({
+  const { data, isOnline, refresh } = useLiveEventSync({
     endpoint: "/api/guest/state",
     initialData,
     onUnauthorized: () => {
@@ -56,6 +81,7 @@ export function GuestDashboard({
   });
 
   const [tab, setTab] = useState<NavTab>("home");
+  const [activeModal, setActiveModal] = useState<HomeModal>(null);
   const [rsvpStatus, setRsvpStatus] = useState<RsvpStatus>(
     data.self.rsvpStatus
   );
@@ -63,15 +89,21 @@ export function GuestDashboard({
   const [savingRsvp, setSavingRsvp] = useState(false);
   const [rsvpSaved, setRsvpSaved] = useState(false);
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+  const [pwaTipDismissed, setPwaTipDismissed] = useState(false);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem("fb_bring_checked");
-      if (saved) {
-        const parsed = JSON.parse(saved) as Record<string, boolean>;
-        const timer = setTimeout(() => setCheckedItems(parsed), 0);
-        return () => clearTimeout(timer);
-      }
+      const dismissed = localStorage.getItem("fb_pwa_tip_dismissed") === "1";
+      const timer = setTimeout(() => {
+        if (saved) {
+          setCheckedItems(JSON.parse(saved) as Record<string, boolean>);
+        }
+        if (dismissed) {
+          setPwaTipDismissed(true);
+        }
+      }, 0);
+      return () => clearTimeout(timer);
     } catch {
       // Ignore storage error
     }
@@ -87,10 +119,26 @@ export function GuestDashboard({
     }
   }
 
+  function dismissPwaTip() {
+    setPwaTipDismissed(true);
+    try {
+      localStorage.setItem("fb_pwa_tip_dismissed", "1");
+    } catch {
+      // Ignore storage error
+    }
+  }
+
+  const firstName = getFirstName(data.self.displayName);
+  const initials = getInitials(data.self.displayName);
   const pinnedAnnouncements = data.announcements.filter((a) => a.isPinned);
   const myTeam = data.revealedTeams.find((t) =>
     t.members.some((m) => m.guestId === data.self.id)
   );
+  const songsUsed = Math.max(
+    0,
+    data.event.maxSongsPerGuest - data.playlist.remainingQuota
+  );
+  const openPolls = data.polls.filter((p) => p.status === "open");
 
   async function handleSaveRsvp(e: React.FormEvent) {
     e.preventDefault();
@@ -103,8 +151,11 @@ export function GuestDashboard({
       });
       if (res.ok) {
         setRsvpSaved(true);
-        setTimeout(() => setRsvpSaved(false), 2500);
         await refresh();
+        setTimeout(() => {
+          setRsvpSaved(false);
+          setActiveModal(null);
+        }, 700);
       }
     } finally {
       setSavingRsvp(false);
@@ -136,106 +187,235 @@ export function GuestDashboard({
     { key: "more", label: "More", icon: MoreHorizontal },
   ];
 
+  const heroStatusPill = data.self.checkedInAt
+    ? "At the Park"
+    : formatRsvpLabel(data.self.rsvpStatus);
+
   return (
-    <div className="min-h-screen forest-grain text-[#F4F0E6]">
+    <div className="min-h-[100dvh] bg-[#F4F5F6] text-[#111827]">
       <ScreenDownOverlay
         active={data.event.screenDownActive}
         title={data.event.screenDownTitle}
         instructions={data.event.screenDownInstructions}
       />
 
-      {/* Solid Top Editorial Header — zero bleed-through when scrolling */}
-      <header className="sticky top-0 z-30 bg-[#0B2118] border-b border-white/15 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.75)]">
-        <div className="mx-auto max-w-[440px] px-4 py-3 flex items-center justify-between gap-2">
+      {/* Minimal OPay-Style Top Header — NO LIVE/SYNCING button */}
+      <header className="sticky top-0 z-30 bg-[#F4F5F6]/95 backdrop-blur-sm">
+        <div className="mx-auto max-w-[430px] px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#C8F558] truncate">
-              {data.self.nickname
-                ? `${data.self.displayName} // ${data.self.nickname}`
-                : data.self.displayName}
-            </p>
-            <h1 className="font-display text-lg font-extrabold tracking-tight truncate">
-              {data.event.name}
+            <h1 className="font-display text-lg font-bold tracking-tight text-[#111827] truncate">
+              Hi, {firstName}
             </h1>
           </div>
 
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => void refresh()}
-            className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 border cursor-pointer ${
-              isOnline && !isUsingCache
-                ? "bg-[#143B2B] border-white/15 text-[#C8F558]"
-                : "bg-[#F4F0E6] border-[#111827]/20 text-[#111827]"
-            }`}
+            onClick={() => setTab("more")}
+            aria-label="Profile and settings"
+            className="h-9 w-9 rounded-full bg-[#0E2A1F] text-white text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
           >
-            {isOnline ? (
-              <Wifi className="h-3 w-3" />
-            ) : (
-              <WifiOff className="h-3 w-3" />
-            )}
-            {!isOnline
-              ? "CACHED"
-              : isSyncing
-              ? "SYNCING"
-              : "LIVE"}
-          </motion.button>
+            {initials}
+          </button>
         </div>
+
+        {/* Subtle Offline Banner ONLY when offline */}
+        {!isOnline && (
+          <div className="mx-auto max-w-[430px] px-4 pb-2">
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-medium text-amber-800 flex items-center gap-2">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+              Offline — showing saved picnic info
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Main Content with Tab Choreography */}
-      <main className="mx-auto max-w-[440px] px-4 pt-4 safe-bottom-pad">
+      {/* Main Content */}
+      <main className="mx-auto max-w-[430px] px-4 pt-1 safe-bottom-pad">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={tab}
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-4"
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-3.5"
           >
             {tab === "home" && (
-              <div className="space-y-4">
-                {/* Tactile Festival Pass / Ticket Stub */}
-                <FestivalPassCard self={data.self} />
+              <div className="space-y-3.5">
+                {/* 1. Deep-Green Balance-Style Hero Card */}
+                <section className="rounded-2xl bg-[#0E2A1F] text-white p-4 space-y-3.5 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-emerald-300">
+                      {data.activeStage.title}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        data.self.checkedInAt ||
+                        data.self.rsvpStatus === "going"
+                          ? "bg-emerald-500/20 text-emerald-200"
+                          : "bg-white/12 text-white/85"
+                      }`}
+                    >
+                      {(data.self.checkedInAt ||
+                        data.self.rsvpStatus === "going") && (
+                        <CheckCircle2 className="h-3 w-3" />
+                      )}
+                      {heroStatusPill}
+                    </span>
+                  </div>
 
-                {/* Active Surprise Drop with Slot-Reel Roulette */}
-                {data.activeSurprise && (
-                  <SurpriseDropCard
-                    surprise={data.activeSurprise}
-                    attendees={data.attendees}
-                  />
-                )}
-
-                {/* Pinned Announcements */}
-                {pinnedAnnouncements.map((ann) => (
-                  <motion.div
-                    key={ann.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="rounded-2xl bg-[#143B2B] border border-[#C8F558]/40 p-4 flex items-start gap-3"
-                  >
-                    <Megaphone className="h-4 w-4 text-[#C8F558] shrink-0 mt-1" />
-                    <div className="space-y-1">
-                      <p className="font-display font-bold text-sm text-[#F4F0E6]">
-                        {ann.title}
-                      </p>
-                      <p className="text-xs text-[#F4F0E6]/80 leading-relaxed">
-                        {ann.body}
+                  {data.event.activeStageKey === "before_arrival" ? (
+                    <div className="space-y-2">
+                      <CountdownCard targetDate={data.event.eventDate} />
+                      <p className="text-[11px] text-white/65">
+                        Countdown to Dec 23 · 12:00 PM at Ndubuisi Kanu Park
                       </p>
                     </div>
-                  </motion.div>
-                ))}
-
-                {/* Where We're Sitting Live Spot Finder */}
-                {data.event.parkSpotNote && (
-                  <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 p-4 flex items-start justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#143B2B] flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5" />
-                        WHERE WE&apos;RE SITTING
+                  ) : (
+                    <div className="space-y-2.5">
+                      <p className="text-sm text-white/90 leading-snug">
+                        {data.activeStage.instructions}
                       </p>
-                      <p className="text-sm font-semibold leading-snug">
-                        {data.event.parkSpotNote}
+
+                      {myTeam ? (
+                        <button
+                          type="button"
+                          onClick={() => setTab("people")}
+                          className="inline-flex items-center gap-2 rounded-xl bg-white/12 hover:bg-white/18 px-3 py-1.5 text-xs font-semibold text-white transition cursor-pointer"
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: myTeam.color }}
+                          />
+                          Team: {myTeam.name}
+                          <ChevronRight className="h-3.5 w-3.5 text-white/70" />
+                        </button>
+                      ) : !data.self.checkedInAt ? (
+                        <div className="rounded-xl bg-white/10 px-3 py-2 text-xs text-emerald-200">
+                          Scan the entrance QR at the park to check in and
+                          unlock your mission.
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </section>
+
+                {/* 2. 4-Tile Quick Actions Grid (OPay-Style White Card) */}
+                <section className="rounded-2xl bg-white border border-[#E5E7EB] p-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {/* Tile 1: RSVP */}
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => {
+                        setRsvpStatus(data.self.rsvpStatus);
+                        setFunFact(data.self.funFact);
+                        setActiveModal("rsvp");
+                      }}
+                      className="rounded-xl bg-[#F4F5F6] hover:bg-[#ECEEF0] p-3.5 text-left flex items-center gap-3 transition cursor-pointer"
+                    >
+                      <div className="h-10 w-10 rounded-xl bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#111827] leading-tight">
+                          RSVP
+                        </p>
+                        <p
+                          className={`text-xs font-medium mt-0.5 truncate ${
+                            data.self.rsvpStatus === "going"
+                              ? "text-emerald-700"
+                              : "text-[#6B7280]"
+                          }`}
+                        >
+                          {formatRsvpLabel(data.self.rsvpStatus)}
+                        </p>
+                      </div>
+                    </motion.button>
+
+                    {/* Tile 2: Playlist */}
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => setTab("playlist")}
+                      className="rounded-xl bg-[#F4F5F6] hover:bg-[#ECEEF0] p-3.5 text-left flex items-center gap-3 transition cursor-pointer"
+                    >
+                      <div className="h-10 w-10 rounded-xl bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center shrink-0">
+                        <Music className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#111827] leading-tight">
+                          Playlist
+                        </p>
+                        <p className="text-xs font-medium text-[#6B7280] mt-0.5 tabular-nums">
+                          {songsUsed}/{data.event.maxSongsPerGuest} songs
+                        </p>
+                      </div>
+                    </motion.button>
+
+                    {/* Tile 3: Mission */}
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => setActiveModal("mission")}
+                      className="rounded-xl bg-[#F4F5F6] hover:bg-[#ECEEF0] p-3.5 text-left flex items-center gap-3 transition cursor-pointer"
+                    >
+                      <div className="relative h-10 w-10 rounded-xl bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center shrink-0">
+                        <Shield className="h-5 w-5" />
+                        {!data.self.missionsUnlocked && (
+                          <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-[#111827] text-white flex items-center justify-center">
+                            <Lock className="h-2.5 w-2.5" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#111827] leading-tight">
+                          Mission
+                        </p>
+                        <p className="text-xs font-medium text-[#6B7280] mt-0.5 truncate">
+                          {!data.self.missionsUnlocked
+                            ? "Dec 23"
+                            : data.self.missionCompleted
+                            ? "Completed"
+                            : "Tap to view"}
+                        </p>
+                      </div>
+                    </motion.button>
+
+                    {/* Tile 4: Pay Token */}
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => setActiveModal("pay")}
+                      className="rounded-xl bg-[#F4F5F6] hover:bg-[#ECEEF0] p-3.5 text-left flex items-center gap-3 transition cursor-pointer"
+                    >
+                      <div className="h-10 w-10 rounded-xl bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center shrink-0">
+                        <Landmark className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#111827] leading-tight">
+                          Pay Token
+                        </p>
+                        <p className="text-xs font-medium text-[#6B7280] mt-0.5 truncate">
+                          {data.event.contributionBankName || "Account info"}
+                        </p>
+                      </div>
+                    </motion.button>
+                  </div>
+                </section>
+
+                {/* 3. Compact Event Info Card */}
+                <section className="rounded-2xl bg-white border border-[#E5E7EB] p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-semibold text-[#111827]">
+                        Wed Dec 23 · 12:00 PM
+                      </p>
+                      <p className="text-xs text-[#6B7280] flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5 text-[#0E2A1F] shrink-0" />
+                        <span className="truncate">
+                          {data.event.venueName}
+                        </span>
                       </p>
                     </div>
                     {(data.event.parkSpotMapUrl || data.event.venueMapsUrl) && (
@@ -245,310 +425,94 @@ export function GuestDashboard({
                         }
                         target="_blank"
                         rel="noreferrer"
-                        className="shrink-0 rounded-xl bg-[#0B2118] text-[#C8F558] px-3 py-2 font-mono text-[11px] font-bold uppercase"
+                        className="shrink-0 rounded-lg bg-[#F4F5F6] hover:bg-[#E5E7EB] border border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#0E2A1F] transition"
                       >
-                        PIN
+                        Map
                       </a>
                     )}
                   </div>
-                )}
 
-                {/* Current Stage High-Contrast Warm Paper Card */}
-                <motion.div
-                  key={data.activeStage.stageKey}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                  className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 p-5 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded bg-[#0B2118] text-[#C8F558] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider font-bold">
-                      NOW · {data.activeStage.scheduledTime}
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#4B5563]">
-                      STAGE 0{data.activeStage.sortOrder}
-                    </span>
-                  </div>
-                  <div>
-                    <h2 className="font-display text-2xl font-extrabold tracking-tight">
-                      {data.activeStage.title}
-                    </h2>
-                    <p className="text-sm text-[#111827]/80 mt-1.5 leading-relaxed">
-                      {data.activeStage.instructions}
-                    </p>
-                  </div>
-                  {data.nextStage && (
-                    <div className="border-t border-[#111827]/12 pt-3 flex items-center justify-between text-xs font-mono">
-                      <span className="text-[#4B5563]">UP NEXT</span>
-                      <span className="font-bold text-[#0B2118]">
-                        {data.nextStage.title} · {data.nextStage.scheduledTime}
-                      </span>
+                  {data.event.dressCode && (
+                    <div className="border-t border-[#F3F4F6] pt-2.5 flex items-start gap-2 text-xs">
+                      <Shirt className="h-3.5 w-3.5 text-[#0E2A1F] shrink-0 mt-0.5" />
+                      <p className="text-[#4B5563] leading-snug">
+                        <span className="font-semibold text-[#111827]">
+                          Dress Code:
+                        </span>{" "}
+                        {data.event.dressCode}
+                      </p>
                     </div>
                   )}
-                </motion.div>
 
-                {/* Pre-Event Countdown, Dress Code, Aza, Checklist & Lean RSVP OR Park Gate QR Prompt */}
-                {data.event.activeStageKey === "before_arrival" ? (
-                  <>
-                    <CountdownCard targetDate={data.event.eventDate} compact />
-
-                    {/* Dress Code Strip */}
-                    {data.event.dressCode && (
-                      <div className="rounded-xl bg-[#143B2B] border border-[#C8F558]/30 px-4 py-3 flex items-center gap-3">
-                        <Shirt className="h-4 w-4 text-[#C8F558] shrink-0" />
-                        <div className="min-w-0">
-                          <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-[#C8F558]">
-                            DRESS CODE
-                          </p>
-                          <p className="text-xs font-semibold text-[#F4F0E6] mt-0.5">
-                            {data.event.dressCode}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 1-Tap Contribution Account (Aza) Card */}
-                    <ContributionAccountCard
-                      bankName={data.event.contributionBankName}
-                      accountNumber={data.event.contributionAccountNumber}
-                      accountName={data.event.contributionAccountName}
-                      amountNote={data.event.contributionAmountNote}
-                    />
-
-                    {/* Pre-Event What to Bring Checklist */}
-                    {data.event.bringChecklist.length > 0 && (
-                      <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 overflow-hidden">
-                        <div className="px-4 py-3 border-b border-[#111827]/12 flex items-center justify-between">
-                          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#4B5563]">
-                            WHAT TO BRING CHECKLIST
-                          </span>
-                          <span className="font-mono text-[10px] font-bold text-[#0B2118]">
-                            {
-                              data.event.bringChecklist.filter(
-                                (i) => checkedItems[i]
-                              ).length
-                            }
-                            /{data.event.bringChecklist.length}
-                          </span>
-                        </div>
-                        <div className="divide-y divide-[#111827]/10">
-                          {data.event.bringChecklist.map((item) => {
-                            const checked = Boolean(checkedItems[item]);
-                            return (
-                              <button
-                                key={item}
-                                type="button"
-                                onClick={() => toggleChecklistItem(item)}
-                                className="w-full px-4 py-3 flex items-center gap-3 text-left text-sm cursor-pointer hover:bg-white/60 transition"
-                              >
-                                <motion.span
-                                  animate={{ scale: checked ? [1, 1.18, 1] : 1 }}
-                                  transition={{ duration: 0.22 }}
-                                  className={`h-5 w-5 rounded border flex items-center justify-center shrink-0 transition ${
-                                    checked
-                                      ? "bg-[#0B2118] border-[#0B2118] text-[#C8F558]"
-                                      : "bg-white border-[#111827]/25"
-                                  }`}
-                                >
-                                  {checked && <Check className="h-3.5 w-3.5" />}
-                                </motion.span>
-                                <span
-                                  className={`transition ${
-                                    checked
-                                      ? "line-through text-[#4B5563] opacity-70"
-                                      : "font-medium"
-                                  }`}
-                                >
-                                  {item}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Lean RSVP + Secret Ammo Form (zero dietary field) */}
-                    <form
-                      onSubmit={handleSaveRsvp}
-                      className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 p-5 space-y-4"
-                    >
-                      <div>
-                        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#143B2B] font-bold">
-                          PRE-EVENT RSVP
-                        </p>
-                        <h3 className="font-display text-lg font-extrabold tracking-tight">
-                          Are you pulling up Dec 23?
-                        </h3>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2">
-                        {(
-                          [
-                            { val: "going", label: "I'm In" },
-                            { val: "maybe", label: "Maybe" },
-                            { val: "not_going", label: "Out" },
-                          ] as const
-                        ).map((opt) => (
-                          <motion.button
-                            key={opt.val}
-                            type="button"
-                            whileTap={{ scale: 0.94 }}
-                            onClick={() => setRsvpStatus(opt.val)}
-                            className={`min-h-12 rounded-xl text-xs font-bold transition cursor-pointer border ${
-                              rsvpStatus === opt.val
-                                ? "bg-[#0B2118] text-[#C8F558] border-[#0B2118]"
-                                : "bg-white text-[#111827] border-[#111827]/15"
-                            }`}
-                          >
-                            {opt.label}
-                          </motion.button>
-                        ))}
-                      </div>
-
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="secret-ammo"
-                          className="text-xs font-semibold text-[#4B5563] flex items-center justify-between gap-2"
-                        >
-                          <span>
-                            One fun fact or hot take (kept secret for Who Said It?)
-                          </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0B2118] shrink-0">
-                            <Lock className="h-3 w-3" /> SECRET
-                          </span>
-                        </label>
-                        <textarea
-                          id="secret-ammo"
-                          rows={2}
-                          maxLength={280}
-                          value={funFact}
-                          onChange={(e) => setFunFact(e.target.value)}
-                          placeholder="Drop 1 unpopular opinion or wild fact nobody at Flux knows about you..."
-                          className="w-full rounded-xl bg-white border border-[#111827]/15 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2118]"
-                        />
-                      </div>
-
-                      <motion.button
-                        type="submit"
-                        whileTap={{ scale: 0.97 }}
-                        disabled={savingRsvp}
-                        className="w-full min-h-12 rounded-xl bg-[#C8F558] text-[#0B2118] font-display font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        {rsvpSaved ? (
-                          <>
-                            <Check className="h-4 w-4" /> Saved!
-                          </>
-                        ) : savingRsvp ? (
-                          "Saving..."
-                        ) : (
-                          "Update RSVP"
-                        )}
-                      </motion.button>
-                    </form>
-
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.98 }}
-                      onClick={() => setTab("playlist")}
-                      className="w-full min-h-13 rounded-xl bg-[#143B2B] border border-[#C8F558]/40 text-[#C8F558] font-display font-bold text-sm px-4 flex items-center justify-between cursor-pointer"
-                    >
-                      <span>Drop your 3 secret Spotify tracks</span>
-                      <Music className="h-4 w-4" />
-                    </motion.button>
-                  </>
-                ) : !data.self.checkedInAt ? (
-                  <div className="rounded-2xl bg-[#C8F558] text-[#0B2118] border border-[#0B2118]/20 p-5 space-y-2.5">
-                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em]">
-                      <QrCode className="h-4 w-4" />
-                      PHYSICAL PARK CHECK-IN REQUIRED
+                  {data.event.parkSpotNote && (
+                    <div className="border-t border-[#F3F4F6] pt-2.5 flex items-start gap-2 text-xs">
+                      <MapPin className="h-3.5 w-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                      <p className="text-[#4B5563] leading-snug">
+                        <span className="font-semibold text-[#111827]">
+                          Where We&apos;re Sitting:
+                        </span>{" "}
+                        {data.event.parkSpotNote}
+                      </p>
                     </div>
-                    <h3 className="font-display text-xl font-extrabold tracking-tight">
-                      Scan the Gate QR at Ndubuisi Kanu Park
-                    </h3>
-                    <p className="text-sm font-medium leading-relaxed">
-                      No remote check-ins from Lagos traffic! Scan the
-                      organiser&apos;s physical Park QR at the picnic mat to
-                      unlock your classified mission and enter team drops.
-                    </p>
-                  </div>
-                ) : null}
+                  )}
+                </section>
 
-                {/* Revealed Team Drumroll + Squad Card */}
-                <TeamRevealCard
-                  myTeam={myTeam}
-                  currentGuestId={data.self.id}
-                  teamRevealKey={data.teamRevealKey}
-                  allTeams={data.revealedTeams}
-                  onSeeAllTeams={() => setTab("people")}
-                />
+                {/* Compact Live Event-Day Callouts (only when active) */}
+                {data.activeSurprise && (
+                  <SurpriseDropCard
+                    surprise={data.activeSurprise}
+                    attendees={data.attendees}
+                  />
+                )}
 
-                {/* Active Game Quick Jump */}
                 {data.activeGame && (
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.98 }}
                     onClick={() => setTab("games")}
-                    className="w-full rounded-2xl bg-[#C8F558] text-[#0B2118] border border-[#0B2118]/20 p-4 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    className="w-full rounded-2xl bg-white border border-[#0E2A1F]/25 p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer shadow-xs"
                   >
-                    <div>
-                      <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em]">
-                        LIVE GAME NOW
-                      </p>
-                      <p className="font-display text-lg font-extrabold">
-                        {data.activeGame.game.name}
-                      </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="h-9 w-9 rounded-xl bg-emerald-50 text-[#0E2A1F] flex items-center justify-center shrink-0">
+                        <Gamepad2 className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold text-emerald-700">
+                          Live Game Now
+                        </p>
+                        <p className="font-semibold text-sm text-[#111827] truncate">
+                          {data.activeGame.game.name}
+                        </p>
+                      </div>
                     </div>
-                    <span className="rounded-xl bg-[#0B2118] text-[#C8F558] px-3 py-2 font-mono text-xs font-bold shrink-0">
-                      PLAY →
+                    <span className="rounded-lg bg-[#0E2A1F] text-white px-3 py-1.5 text-xs font-semibold shrink-0">
+                      Play
                     </span>
                   </motion.button>
                 )}
 
-                {/* Open Live Polls on Home */}
-                {data.polls
-                  .filter((p) => p.status === "open")
-                  .map((poll) => (
-                    <LivePollCard key={poll.id} poll={poll} onRefresh={refresh} />
-                  ))}
-
-                {/* Awards Voting / Results Banner */}
-                {(data.event.awardsVotingOpen ||
-                  data.event.activeStageKey === "awards") && (
-                  <button
-                    type="button"
-                    onClick={() => setTab("more")}
-                    className="w-full rounded-2xl bg-[#143B2B] border border-[#C8F558]/40 p-4 flex items-center justify-between gap-3 text-left text-[#F4F0E6] cursor-pointer"
+                {pinnedAnnouncements.slice(0, 1).map((ann) => (
+                  <div
+                    key={ann.id}
+                    className="rounded-2xl bg-white border border-[#E5E7EB] p-3.5 flex items-start gap-3"
                   >
-                    <div>
-                      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#C8F558]">
-                        END-OF-DAY AWARDS
+                    <div className="h-8 w-8 rounded-xl bg-[#F4F5F6] text-[#0E2A1F] flex items-center justify-center shrink-0">
+                      <Megaphone className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold text-xs text-[#111827]">
+                        {ann.title}
                       </p>
-                      <p className="font-display text-base font-extrabold">
-                        {data.event.awardsVotingOpen
-                          ? "Awards voting is open — cast your picks"
-                          : "View live leaderboard & award winners"}
+                      <p className="text-xs text-[#6B7280] leading-snug">
+                        {ann.body}
                       </p>
                     </div>
-                    <span className="font-mono text-xs font-bold text-[#C8F558] shrink-0">
-                      OPEN →
-                    </span>
-                  </button>
-                )}
+                  </div>
+                ))}
 
-                {/* Closing Time Capsule Recap on Home */}
-                {data.event.activeStageKey === "closing" && (
-                  <TimeCapsuleRecap data={data} />
-                )}
-
-                {/* Classified Secret Mission Card (Hold-to-Peek 3D Flip) */}
-                <SecretMissionCard
-                  nickname={data.self.nickname}
-                  secretMission={data.self.secretMission}
-                  missionCompleted={data.self.missionCompleted}
-                  missionsUnlocked={data.self.missionsUnlocked}
-                  onToggleComplete={handleToggleMission}
-                />
+                {openPolls.map((poll) => (
+                  <LivePollCard key={poll.id} poll={poll} onRefresh={refresh} />
+                ))}
               </div>
             )}
 
@@ -560,7 +524,7 @@ export function GuestDashboard({
               />
             )}
 
-            {tab === "people" && <PeopleTab data={data} onRefresh={refresh} />}
+            {tab === "people" && <PeopleTab data={data} />}
 
             {tab === "playlist" && (
               <PlaylistTab data={data} onRefresh={refresh} />
@@ -568,98 +532,135 @@ export function GuestDashboard({
 
             {tab === "more" && (
               <div className="space-y-4">
-                {/* Live Leaderboard & Flux Babies Awards */}
+                {/* Dismissible PWA Add to Home Screen Tip */}
+                {!pwaTipDismissed && (
+                  <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4 flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="h-9 w-9 rounded-xl bg-emerald-50 text-[#0E2A1F] flex items-center justify-center shrink-0">
+                        <Smartphone className="h-4 w-4" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-[#111827]">
+                          Add to Home Screen for full-screen app
+                        </p>
+                        <p className="text-xs text-[#6B7280] leading-relaxed">
+                          On iPhone tap Share → Add to Home Screen. On Android
+                          tap the browser menu → Install app.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={dismissPwaTip}
+                      aria-label="Dismiss tip"
+                      className="h-7 w-7 rounded-full hover:bg-[#F4F5F6] text-[#6B7280] flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Revealed Team Card */}
+                {myTeam && (
+                  <TeamRevealCard
+                    myTeam={myTeam}
+                    currentGuestId={data.self.id}
+                    teamRevealKey={data.teamRevealKey}
+                    allTeams={data.revealedTeams}
+                    onSeeAllTeams={() => setTab("people")}
+                  />
+                )}
+
+                {/* What to Bring Checklist */}
+                {data.event.bringChecklist.length > 0 && (
+                  <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[#F3F4F6] flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#111827]">
+                        What to Bring
+                      </span>
+                      <span className="text-xs font-medium text-[#6B7280] tabular-nums">
+                        {
+                          data.event.bringChecklist.filter(
+                            (i) => checkedItems[i]
+                          ).length
+                        }
+                        /{data.event.bringChecklist.length}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-[#F3F4F6]">
+                      {data.event.bringChecklist.map((item) => {
+                        const checked = Boolean(checkedItems[item]);
+                        return (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => toggleChecklistItem(item)}
+                            className="w-full px-4 py-3 flex items-center gap-3 text-left text-sm cursor-pointer hover:bg-[#F9FAFB] transition"
+                          >
+                            <span
+                              className={`h-5 w-5 rounded-md border flex items-center justify-center shrink-0 transition ${
+                                checked
+                                  ? "bg-[#0E2A1F] border-[#0E2A1F] text-white"
+                                  : "bg-white border-[#D1D5DB]"
+                              }`}
+                            >
+                              {checked && <Check className="h-3.5 w-3.5" />}
+                            </span>
+                            <span
+                              className={`text-sm ${
+                                checked
+                                  ? "line-through text-[#9CA3AF]"
+                                  : "text-[#111827]"
+                              }`}
+                            >
+                              {item}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Leaderboard & Awards */}
                 <LeaderboardAwardsSection data={data} onRefresh={refresh} />
 
-                {/* Shareable Time Capsule Recap */}
-                <TimeCapsuleRecap data={data} />
-
-                {/* 1-Tap Contribution Account (Aza) */}
-                <ContributionAccountCard
-                  bankName={data.event.contributionBankName}
-                  accountNumber={data.event.contributionAccountNumber}
-                  accountName={data.event.contributionAccountName}
-                  amountNote={data.event.contributionAmountNote}
-                />
-
-                {/* Venue, Dress Code & Live Spot Finder */}
-                <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 p-5 space-y-3">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#143B2B] font-bold">
-                    VENUE &amp; LIVE SPOT
-                  </p>
-                  <h2 className="font-display text-xl font-extrabold tracking-tight">
-                    {data.event.venueName}
-                  </h2>
-                  <p className="text-sm text-[#4B5563]">
-                    {data.event.venueAddress}
-                  </p>
-                  {data.event.dressCode && (
-                    <div className="rounded-xl bg-[#E5DFD0]/80 p-3 text-xs font-medium">
-                      <strong className="font-mono uppercase text-[10px] block text-[#0B2118] mb-0.5">
-                        Dress Code:
-                      </strong>
-                      {data.event.dressCode}
-                    </div>
-                  )}
-                  {data.event.parkSpotNote && (
-                    <div className="rounded-xl bg-[#E5DFD0]/80 p-3 text-xs font-medium">
-                      <strong className="font-mono uppercase text-[10px] block text-[#0B2118] mb-0.5">
-                        Where We&apos;re Sitting:
-                      </strong>
-                      {data.event.parkSpotNote}
-                    </div>
-                  )}
-                  <a
-                    href={data.event.parkSpotMapUrl || data.event.venueMapsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-full min-h-12 rounded-xl bg-[#0B2118] text-[#C8F558] font-display font-bold text-sm flex items-center justify-center gap-2"
-                  >
-                    <MapPin className="h-4 w-4" />
-                    Open in Google Maps
-                  </a>
-                </div>
-
-                {/* Memories / Shared Google Drive / Photos Album */}
-                <div className="rounded-2xl bg-[#143B2B] border border-[#C8F558]/40 p-5 space-y-3 text-[#F4F0E6]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#C8F558]">
-                      MEMORIES // FULL-RES ARCHIVE
+                {/* Shared Photo Album */}
+                <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#111827] flex items-center gap-2">
+                      <Camera className="h-4 w-4 text-[#0E2A1F]" />
+                      Shared Photo &amp; Video Album
                     </span>
-                    <Camera className="h-4 w-4 text-[#C8F558]" />
                   </div>
-                  <h3 className="font-display text-lg font-extrabold tracking-tight">
-                    Shared Picnic Photo &amp; Video Dump
-                  </h3>
-                  <p className="text-xs text-[#F4F0E6]/75 leading-relaxed">
-                    Drop full-resolution camera and phone shots straight into
-                    the crew&apos;s shared folder so nobody loses quality to
-                    WhatsApp compression.
+                  <p className="text-xs text-[#6B7280] leading-relaxed">
+                    Upload full-resolution shots here so nothing gets compressed
+                    on WhatsApp.
                   </p>
                   {data.event.sharedAlbumUrl ? (
                     <a
                       href={data.event.sharedAlbumUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="w-full min-h-11 rounded-xl bg-[#C8F558] text-[#0B2118] font-display font-extrabold text-xs px-4 inline-flex items-center justify-center gap-2"
+                      className="w-full h-11 rounded-xl bg-[#0E2A1F] hover:bg-[#163C2D] text-white font-semibold text-xs px-4 inline-flex items-center justify-center gap-2 transition"
                     >
                       Open Shared Album
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   ) : (
-                    <p className="font-mono text-[11px] text-[#C8F558]/80">
-                      Organiser will post the album link on picnic day.
+                    <p className="text-xs text-[#6B7280]">
+                      Host will add the shared album link on Dec 23.
                     </p>
                   )}
                 </div>
 
-                {/* Run of Show */}
-                <div className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 overflow-hidden">
-                  <div className="px-4 py-3.5 border-b border-[#111827]/12 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[#143B2B] font-bold">
-                    <CalendarClock className="h-4 w-4" />
-                    PICNIC RUN OF SHOW
+                {/* Schedule */}
+                <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#F3F4F6] flex items-center gap-2 text-xs font-semibold text-[#111827]">
+                    <CalendarClock className="h-4 w-4 text-[#0E2A1F]" />
+                    Picnic Schedule
                   </div>
-                  <div className="divide-y divide-[#111827]/10">
+                  <div className="divide-y divide-[#F3F4F6]">
                     {data.stages.map((stage) => {
                       const isActive =
                         stage.stageKey === data.event.activeStageKey;
@@ -668,7 +669,7 @@ export function GuestDashboard({
                           key={stage.id}
                           className={`px-4 py-3 flex items-center justify-between gap-2 ${
                             isActive
-                              ? "bg-[#0B2118] text-[#F4F0E6]"
+                              ? "bg-[#0E2A1F] text-white"
                               : "text-[#111827]"
                           }`}
                         >
@@ -678,13 +679,13 @@ export function GuestDashboard({
                             </p>
                             <p
                               className={`text-xs truncate ${
-                                isActive ? "text-[#C8F558]" : "text-[#4B5563]"
+                                isActive ? "text-emerald-300" : "text-[#6B7280]"
                               }`}
                             >
                               {stage.subtitle}
                             </p>
                           </div>
-                          <span className="shrink-0 font-mono text-[11px] font-semibold">
+                          <span className="shrink-0 font-mono text-xs font-medium">
                             {stage.scheduledTime}
                           </span>
                         </div>
@@ -693,13 +694,16 @@ export function GuestDashboard({
                   </div>
                 </div>
 
+                {/* Recap */}
+                <TimeCapsuleRecap data={data} />
+
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="w-full min-h-12 rounded-xl border border-white/20 hover:bg-white/10 text-[#F4F0E6] font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-11 rounded-xl bg-white border border-[#E5E7EB] hover:bg-neutral-50 text-[#4B5563] font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition"
                 >
                   <LogOut className="h-4 w-4" />
-                  Sign Out on This Device
+                  Sign Out
                 </button>
               </div>
             )}
@@ -707,12 +711,147 @@ export function GuestDashboard({
         </AnimatePresence>
       </main>
 
-      {/* Fixed 5-Tab Bottom Navigation with Shared-Element Gliding Pill — NEVER links to /admin */}
+      {/* Home Modals (RSVP Sheet, Mission Modal, Pay Token Modal) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {activeModal && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setActiveModal(null)}
+                className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center"
+              >
+                <motion.div
+                  initial={{ y: "100%" }}
+                  animate={{ y: 0 }}
+                  exit={{ y: "100%" }}
+                  transition={{ type: "spring", stiffness: 360, damping: 34 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-[430px] rounded-t-3xl sm:rounded-2xl bg-white text-[#111827] p-5 pb-8 max-h-[88dvh] overflow-y-auto space-y-4 shadow-xl"
+                >
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-display text-lg font-bold">
+                      {activeModal === "rsvp"
+                        ? "RSVP & Fun Fact"
+                        : activeModal === "mission"
+                        ? "Secret Mission"
+                        : "Pay Picnic Token"}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      aria-label="Close modal"
+                      className="h-9 w-9 rounded-full bg-[#F4F5F6] hover:bg-[#E5E7EB] flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {activeModal === "rsvp" && (
+                    <form onSubmit={handleSaveRsvp} className="space-y-4">
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-medium text-[#4B5563]">
+                          Are you coming on Dec 23?
+                        </p>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(
+                            [
+                              { val: "going", label: "I'm In" },
+                              { val: "maybe", label: "Maybe" },
+                              { val: "not_going", label: "Out" },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => setRsvpStatus(opt.val)}
+                              className={`h-11 rounded-xl text-xs font-semibold transition cursor-pointer border ${
+                                rsvpStatus === opt.val
+                                  ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                                  : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB]"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="modal-fun-fact"
+                          className="text-xs font-medium text-[#4B5563] flex items-center justify-between gap-2"
+                        >
+                          <span>
+                            1 secret fun fact (used for Who Said It?)
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[#0E2A1F] font-semibold">
+                            <Lock className="h-3 w-3" /> Private
+                          </span>
+                        </label>
+                        <textarea
+                          id="modal-fun-fact"
+                          rows={3}
+                          maxLength={280}
+                          value={funFact}
+                          onChange={(e) => setFunFact(e.target.value)}
+                          placeholder="Drop 1 random fact or hot take nobody knows about you..."
+                          className="w-full rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] p-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={savingRsvp}
+                        className="w-full h-12 rounded-xl bg-[#0E2A1F] hover:bg-[#163C2D] text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer transition"
+                      >
+                        {rsvpSaved ? (
+                          <>
+                            <Check className="h-4 w-4" /> Saved
+                          </>
+                        ) : savingRsvp ? (
+                          "Saving..."
+                        ) : (
+                          "Save RSVP"
+                        )}
+                      </button>
+                    </form>
+                  )}
+
+                  {activeModal === "mission" && (
+                    <SecretMissionCard
+                      nickname={data.self.nickname}
+                      secretMission={data.self.secretMission}
+                      missionCompleted={data.self.missionCompleted}
+                      missionsUnlocked={data.self.missionsUnlocked}
+                      onToggleComplete={handleToggleMission}
+                    />
+                  )}
+
+                  {activeModal === "pay" && (
+                    <ContributionAccountCard
+                      embedded
+                      bankName={data.event.contributionBankName}
+                      accountNumber={data.event.contributionAccountNumber}
+                      accountName={data.event.contributionAccountName}
+                      amountNote={data.event.contributionAmountNote}
+                    />
+                  )}
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      {/* Clean White Native Bottom Tab Bar */}
       <nav
         aria-label="Guest Navigation"
-        className="fixed bottom-0 inset-x-0 z-40 bg-[#071610] border-t border-white/15 pb-[env(safe-area-inset-bottom)]"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E5E7EB] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="mx-auto max-w-[440px] grid grid-cols-5 px-2 py-1.5">
+        <div className="mx-auto max-w-[430px] grid grid-cols-5 px-2 py-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
@@ -721,21 +860,21 @@ export function GuestDashboard({
                 key={item.key}
                 type="button"
                 onClick={() => setTab(item.key)}
-                className={`relative min-h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                className={`relative min-h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition cursor-pointer ${
                   active
-                    ? "text-[#0B2118]"
-                    : "text-[#F4F0E6]/70 hover:text-[#F4F0E6]"
+                    ? "text-[#0E2A1F] font-semibold"
+                    : "text-[#6B7280] hover:text-[#111827]"
                 }`}
               >
                 {active && (
                   <motion.span
-                    layoutId="guest-nav-pill"
-                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-[#C8F558]"
+                    layoutId="guest-nav-indicator"
+                    transition={{ type: "spring", stiffness: 450, damping: 34 }}
+                    className="absolute top-0 h-0.5 w-7 rounded-full bg-[#0E2A1F]"
                   />
                 )}
-                <Icon className="relative z-10 h-4 w-4" />
-                <span className="relative z-10">{item.label}</span>
+                <Icon className="h-[18px] w-[18px]" />
+                <span>{item.label}</span>
               </button>
             );
           })}

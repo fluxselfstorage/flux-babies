@@ -8,13 +8,21 @@ import {
   Edit3,
   Eye,
   EyeOff,
-  Flame,
-  Gamepad2,
   Play,
   RefreshCw,
   Smartphone,
 } from "lucide-react";
 import type { AdminDashboardDTO } from "@/lib/types";
+import {
+  BTN_DESTRUCTIVE,
+  BTN_ICON_SECONDARY,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_CLS,
+  INPUT_CLS,
+  LABEL_CLS,
+  ToggleSwitch,
+} from "@/components/admin/AdminUi";
 
 export function GamesRunnerPanel({
   data,
@@ -82,65 +90,37 @@ export function GamesRunnerPanel({
 
   return (
     <div className="space-y-5">
-      {/* Room Controls: Spice Toggle + Leaderboard Toggle */}
-      <div className="grid sm:grid-cols-2 gap-3">
-        <button
-          type="button"
+      {/* Room Settings (Clean iOS Toggles) */}
+      <section className={`${CARD_CLS} divide-y divide-neutral-100 py-3`}>
+        <ToggleSwitch
+          label="Spicy Questions"
+          description="Include bolder prompts in Most Likely To, Unpopular Opinions, and Impostor."
+          checked={data.event.includeSpicyPrompts}
           disabled={busy}
-          onClick={() =>
-            void toggleEventFlag(
-              "includeSpicyPrompts",
-              !data.event.includeSpicyPrompts
-            )
+          onChange={(next) =>
+            void toggleEventFlag("includeSpicyPrompts", next)
           }
-          className={`min-h-12 rounded-2xl px-4 py-3 flex items-center justify-between text-xs font-bold border cursor-pointer ${
-            data.event.includeSpicyPrompts
-              ? "bg-[#BEF264] text-[#091C14] border-[#091C14]/30"
-              : "bg-[#F7F5EE] text-[#111827] border-[#EAE5D9]"
-          }`}
-        >
-          <span className="inline-flex items-center gap-2">
-            <Flame className="h-4 w-4" />
-            Include Spicy Questions
-          </span>
-          <span className="font-mono uppercase">
-            {data.event.includeSpicyPrompts ? "ON" : "OFF"}
-          </span>
-        </button>
-
-        <button
-          type="button"
+        />
+        <ToggleSwitch
+          label="Show Leaderboard to Guests"
+          description="Turn off to keep scores hidden until the awards reveal."
+          checked={data.event.leaderboardVisible}
           disabled={busy}
-          onClick={() =>
-            void toggleEventFlag(
-              "leaderboardVisible",
-              !data.event.leaderboardVisible
-            )
-          }
-          className={`min-h-12 rounded-2xl px-4 py-3 flex items-center justify-between text-xs font-bold border cursor-pointer ${
-            data.event.leaderboardVisible
-              ? "bg-[#F7F5EE] text-[#091C14] border-[#BEF264]"
-              : "bg-[#143B2B] text-[#F7F5EE] border-white/15"
-          }`}
-        >
-          <span>Guest Leaderboard Visibility</span>
-          <span className="font-mono uppercase">
-            {data.event.leaderboardVisible ? "VISIBLE" : "HIDDEN"}
-          </span>
-        </button>
-      </div>
+          onChange={(next) => void toggleEventFlag("leaderboardVisible", next)}
+        />
+      </section>
 
       {/* Active Game Runner */}
       {activeSession && activeGame && (
-        <section className="rounded-3xl bg-[#091C14] border-2 border-[#BEF264] text-[#F7F5EE] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <section className="rounded-xl bg-white border-2 border-[#0E2A1F] p-5 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#BEF264]">
-                ACTIVE GAME SESSION ·{" "}
+              <p className="text-xs font-semibold text-emerald-700">
+                Active Game ·{" "}
                 {Object.keys(activeSession.roundState.responses).length}{" "}
-                RESPONSES
-              </span>
-              <h2 className="font-display text-2xl font-extrabold">
+                responses
+              </p>
+              <h2 className="font-display text-xl font-bold text-neutral-900">
                 {activeGame.name}
               </h2>
             </div>
@@ -160,38 +140,43 @@ export function GamesRunnerPanel({
                   });
                   await onRefresh();
                 }}
-                className="min-h-10 rounded-xl bg-[#143B2B] text-[#BEF264] px-3 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className={BTN_SECONDARY}
               >
-                <Smartphone className="h-3.5 w-3.5" />
+                <Smartphone className="h-4 w-4" />
                 {data.event.screenDownActive
-                  ? "End Screen-Down"
-                  : "Launch Screen-Down"}
+                  ? "End Phones Down"
+                  : "Phones Down"}
               </button>
 
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void postGameAction({ action: "complete" })}
-                className="min-h-10 rounded-xl bg-red-500 text-white px-3.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className={BTN_DESTRUCTIVE}
               >
-                <CheckCircle2 className="h-3.5 w-3.5" />
+                <CheckCircle2 className="h-4 w-4" />
                 End Game
               </button>
             </div>
           </div>
 
-          {/* Prompt Display + Controls */}
-          <div className="rounded-2xl bg-[#143B2B] p-4 space-y-3">
+          {/* Prompt / Round Box */}
+          <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-[#BEF264] uppercase">
+              <span className="text-xs font-medium text-neutral-600">
                 {activeGame.slug === "who_said_it"
-                  ? "SECRET RSVP FUN FACT"
+                  ? "Anonymous Fun Fact"
                   : activeGame.slug === "who_dropped_track"
-                  ? "SECRET SPOTIFY DROP MYSTERY"
-                  : `PROMPT ${promptIdx + 1} OF ${Math.max(
+                  ? "Mystery Playlist Song"
+                  : activeGame.slug === "impostor"
+                  ? `Impostor Word ${promptIdx + 1} of ${Math.max(
                       1,
                       visiblePrompts.length
-                    )} · ${currentPrompt?.tag?.toUpperCase() ?? "FUN"}`}
+                    )}`
+                  : `Prompt ${promptIdx + 1} of ${Math.max(
+                      1,
+                      visiblePrompts.length
+                    )}`}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -200,7 +185,7 @@ export function GamesRunnerPanel({
                   onClick={() =>
                     void postGameAction({ action: "prev_prompt" })
                   }
-                  className="h-9 w-9 rounded-xl bg-[#091C14] flex items-center justify-center cursor-pointer"
+                  className={`${BTN_ICON_SECONDARY} h-8 w-8`}
                   aria-label="Previous prompt"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -211,18 +196,22 @@ export function GamesRunnerPanel({
                   onClick={() =>
                     void postGameAction({ action: "next_prompt" })
                   }
-                  className="min-h-9 rounded-xl bg-[#091C14] px-3 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
                 >
-                  Next / Skip
-                  <ChevronRight className="h-4 w-4" />
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setCustomText(
-                      activeSession.roundState.customPromptText ||
-                        currentPrompt?.text ||
-                        ""
+                      activeGame.slug === "impostor"
+                        ? activeSession.roundState.impostorTopic ||
+                            currentPrompt?.text ||
+                            ""
+                        : activeSession.roundState.customPromptText ||
+                            currentPrompt?.text ||
+                            ""
                     );
                     setCustomA(
                       activeSession.roundState.customOptionA ||
@@ -236,7 +225,7 @@ export function GamesRunnerPanel({
                     );
                     setEditingPrompt((v) => !v);
                   }}
-                  className="min-h-9 rounded-xl bg-white/10 px-3 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
                 >
                   <Edit3 className="h-3.5 w-3.5" /> Edit
                 </button>
@@ -244,27 +233,49 @@ export function GamesRunnerPanel({
             </div>
 
             {editingPrompt ? (
-              <div className="space-y-2">
-                <input
-                  value={customText}
-                  onChange={(e) => setCustomText(e.target.value)}
-                  placeholder="Custom prompt text"
-                  className="w-full min-h-10 rounded-xl bg-[#091C14] border border-white/15 px-3 text-sm"
-                />
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="custom-prompt-text" className={LABEL_CLS}>
+                    {activeGame.slug === "impostor"
+                      ? "Custom Secret Word / Topic"
+                      : "Custom Prompt"}
+                  </label>
+                  <input
+                    id="custom-prompt-text"
+                    value={customText}
+                    onChange={(e) => setCustomText(e.target.value)}
+                    placeholder={
+                      activeGame.slug === "impostor"
+                        ? "e.g. Ikeja City Mall"
+                        : "Enter prompt..."
+                    }
+                    className={INPUT_CLS}
+                  />
+                </div>
                 {activeGame.slug === "would_you_rather" && (
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    <input
-                      value={customA}
-                      onChange={(e) => setCustomA(e.target.value)}
-                      placeholder="Option A"
-                      className="min-h-10 rounded-xl bg-[#091C14] border border-white/15 px-3 text-xs"
-                    />
-                    <input
-                      value={customB}
-                      onChange={(e) => setCustomB(e.target.value)}
-                      placeholder="Option B"
-                      className="min-h-10 rounded-xl bg-[#091C14] border border-white/15 px-3 text-xs"
-                    />
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="custom-opt-a" className={LABEL_CLS}>
+                        Option A
+                      </label>
+                      <input
+                        id="custom-opt-a"
+                        value={customA}
+                        onChange={(e) => setCustomA(e.target.value)}
+                        className={INPUT_CLS}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="custom-opt-b" className={LABEL_CLS}>
+                        Option B
+                      </label>
+                      <input
+                        id="custom-opt-b"
+                        value={customB}
+                        onChange={(e) => setCustomB(e.target.value)}
+                        className={INPUT_CLS}
+                      />
+                    </div>
                   </div>
                 )}
                 <button
@@ -279,53 +290,94 @@ export function GamesRunnerPanel({
                     });
                     setEditingPrompt(false);
                   }}
-                  className="min-h-9 rounded-xl bg-[#BEF264] text-[#091C14] px-4 text-xs font-extrabold cursor-pointer"
+                  className={BTN_PRIMARY}
                 >
-                  Apply Live Prompt
+                  Apply Now
                 </button>
               </div>
             ) : (
               <div className="space-y-1.5">
-                <p className="font-display text-lg font-bold">
+                <p className="font-display text-lg font-bold text-neutral-900">
                   {activeGame.slug === "who_said_it"
                     ? activeSession.roundState.whoSaidItQuote ||
-                      "No RSVP fun facts found yet — guests can add them in Home!"
+                      "No fun facts submitted yet."
                     : activeGame.slug === "who_dropped_track"
                     ? activeSession.roundState.trackTitle
                       ? `${activeSession.roundState.trackTitle} — ${activeSession.roundState.trackArtist}`
-                      : "No approved songs in playlist yet!"
+                      : "No approved songs in playlist yet."
+                    : activeGame.slug === "impostor"
+                    ? `Secret word: ${
+                        activeSession.roundState.impostorTopic ||
+                        currentPrompt?.text ||
+                        "Ready"
+                      }`
                     : activeSession.roundState.customPromptText ||
                       currentPrompt?.text}
                 </p>
+
+                {activeGame.slug === "impostor" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <p className="text-xs font-medium text-[#0E2A1F]">
+                      Host view — Impostor(s):{" "}
+                      <strong>
+                        {(activeSession.roundState.impostorIds ?? [])
+                          .map((id) => guestMap.get(id) ?? id)
+                          .join(" & ") || "None"}
+                      </strong>
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void postGameAction({ action: "deal_roles" })
+                      }
+                      className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Re-deal Impostors
+                    </button>
+                  </div>
+                )}
+
                 {activeGame.slug === "who_said_it" &&
                   activeSession.roundState.whoSaidItAuthorId && (
-                    <p className="font-mono text-xs text-[#BEF264]">
-                      Organiser Eyes Only — Author:{" "}
-                      {guestMap.get(activeSession.roundState.whoSaidItAuthorId)}
+                    <p className="text-xs font-medium text-[#0E2A1F]">
+                      Host view — Written by:{" "}
+                      <strong>
+                        {guestMap.get(
+                          activeSession.roundState.whoSaidItAuthorId
+                        )}
+                      </strong>
                     </p>
                   )}
+
                 {activeGame.slug === "who_dropped_track" &&
                   activeSession.roundState.trackSubmitterId && (
                     <div className="flex flex-wrap items-center gap-3 text-xs">
-                      <p className="font-mono text-[#BEF264]">
-                        Organiser Eyes Only — Dropped by:{" "}
-                        {guestMap.get(activeSession.roundState.trackSubmitterId)}
+                      <p className="font-medium text-[#0E2A1F]">
+                        Host view — Picked by:{" "}
+                        <strong>
+                          {guestMap.get(
+                            activeSession.roundState.trackSubmitterId
+                          )}
+                        </strong>
                       </p>
                       {activeSession.roundState.trackSpotifyUrl && (
                         <a
                           href={activeSession.roundState.trackSpotifyUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="underline text-[#F7F5EE] font-mono"
+                          className="underline text-neutral-700 font-medium"
                         >
-                          Open Track in Spotify
+                          Open on Spotify
                         </a>
                       )}
                     </div>
                   )}
+
                 {activeGame.slug === "lagos_trivia" && currentPrompt?.answer && (
-                  <p className="font-mono text-xs text-[#BEF264]">
-                    Admin Answer Key: {currentPrompt.answer}
+                  <p className="text-xs font-medium text-[#0E2A1F]">
+                    Answer: <strong>{currentPrompt.answer}</strong>
                   </p>
                 )}
               </div>
@@ -334,10 +386,13 @@ export function GamesRunnerPanel({
 
           {/* Two Truths Hot Seat Controls */}
           {activeGame.slug === "two_truths" && (
-            <div className="rounded-2xl bg-[#143B2B] p-4 space-y-3">
-              <label className="text-xs font-bold block">
-                Hot Seat Guest:
+            <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3">
+              <div className="max-w-xs">
+                <label htmlFor="hot-seat-guest" className={LABEL_CLS}>
+                  Guest on the Hot Seat
+                </label>
                 <select
+                  id="hot-seat-guest"
                   value={activeSession.roundState.spotlightGuestId ?? ""}
                   onChange={(e) =>
                     void postGameAction({
@@ -345,7 +400,7 @@ export function GamesRunnerPanel({
                       guestId: e.target.value,
                     })
                   }
-                  className="ml-2 min-h-9 rounded-xl bg-[#091C14] border border-white/15 px-3 text-xs"
+                  className={INPUT_CLS}
                 >
                   {data.guests.map((g) => (
                     <option key={g.id} value={g.id}>
@@ -353,7 +408,7 @@ export function GamesRunnerPanel({
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
               <div className="flex flex-wrap gap-2">
                 {["1", "2", "3"].map((n) => (
                   <button
@@ -367,9 +422,9 @@ export function GamesRunnerPanel({
                         autoAwardPoints: autoAward,
                       })
                     }
-                    className="min-h-10 rounded-xl bg-[#BEF264] text-[#091C14] px-3.5 text-xs font-extrabold cursor-pointer"
+                    className={BTN_PRIMARY}
                   >
-                    Reveal Lie is #{n}
+                    Reveal Lie #{n}
                   </button>
                 ))}
               </div>
@@ -379,10 +434,10 @@ export function GamesRunnerPanel({
           {/* Mafia Role Cheat Sheet */}
           {activeGame.slug === "mafia" &&
             activeSession.roundState.rolesByGuestId && (
-              <div className="rounded-2xl bg-[#143B2B] p-4 space-y-2.5">
+              <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <p className="font-mono text-xs uppercase text-[#BEF264]">
-                    Moderator Role Cheat-Sheet
+                  <p className="text-xs font-semibold text-neutral-700">
+                    Host Role Sheet
                   </p>
                   <button
                     type="button"
@@ -390,7 +445,7 @@ export function GamesRunnerPanel({
                     onClick={() =>
                       void postGameAction({ action: "deal_roles" })
                     }
-                    className="min-h-9 rounded-xl bg-[#091C14] text-[#BEF264] px-3 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
                   >
                     <RefreshCw className="h-3.5 w-3.5" /> Re-deal Roles
                   </button>
@@ -400,10 +455,12 @@ export function GamesRunnerPanel({
                     ([gId, role]) => (
                       <div
                         key={gId}
-                        className="rounded-xl bg-[#091C14]/70 px-3 py-1.5 flex items-center justify-between"
+                        className="rounded-lg bg-white border border-neutral-200 px-3 py-2 flex items-center justify-between"
                       >
-                        <span>{guestMap.get(gId) ?? gId}</span>
-                        <span className="font-mono font-bold text-[#BEF264]">
+                        <span className="font-medium text-neutral-900">
+                          {guestMap.get(gId) ?? gId}
+                        </span>
+                        <span className="font-semibold text-[#0E2A1F]">
                           {role}
                         </span>
                       </div>
@@ -413,21 +470,26 @@ export function GamesRunnerPanel({
               </div>
             )}
 
-          {/* Generic Reveal / Hide Controls */}
+          {/* Reveal / Hide Controls */}
           {activeGame.engineType === "digital_assisted" &&
             activeGame.slug !== "mafia" && (
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 {(activeGame.slug === "who_said_it" ||
                   activeGame.slug === "who_dropped_track" ||
-                  activeGame.slug === "two_truths") && (
-                  <label className="flex items-center gap-2 text-xs cursor-pointer">
+                  activeGame.slug === "two_truths" ||
+                  activeGame.slug === "impostor") && (
+                  <label
+                    htmlFor="auto-award-check"
+                    className="flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer"
+                  >
                     <input
+                      id="auto-award-check"
                       type="checkbox"
                       checked={autoAward}
                       onChange={(e) => setAutoAward(e.target.checked)}
-                      className="h-4 w-4 accent-[#BEF264]"
+                      className="h-4 w-4 accent-[#0E2A1F] rounded"
                     />
-                    Auto-award +10 pts to correct guessers
+                    Auto-award +10 pts to correct guesses
                   </label>
                 )}
 
@@ -443,12 +505,14 @@ export function GamesRunnerPanel({
                             autoAwardPoints: autoAward,
                           })
                         }
-                        className="min-h-11 rounded-2xl bg-[#BEF264] text-[#091C14] font-display font-extrabold text-xs px-5 inline-flex items-center gap-1.5 cursor-pointer"
+                        className={BTN_PRIMARY}
                       >
                         <Eye className="h-4 w-4" />
-                        {activeGame.slug === "who_dropped_track"
-                          ? "Reveal Submitter to Guests"
-                          : "Reveal Results to Guests"}
+                        {activeGame.slug === "impostor"
+                          ? "Reveal Impostor"
+                          : activeGame.slug === "who_dropped_track"
+                          ? "Reveal Who Picked It"
+                          : "Reveal Results"}
                       </button>
                     ) : (
                       <button
@@ -457,7 +521,7 @@ export function GamesRunnerPanel({
                         onClick={() =>
                           void postGameAction({ action: "hide_round" })
                         }
-                        className="min-h-11 rounded-2xl bg-white/10 text-[#F7F5EE] font-bold text-xs px-4 inline-flex items-center gap-1.5 cursor-pointer"
+                        className={BTN_SECONDARY}
                       >
                         <EyeOff className="h-4 w-4" />
                         Hide Results
@@ -470,19 +534,16 @@ export function GamesRunnerPanel({
         </section>
       )}
 
-      {/* 10-Game Library */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Gamepad2 className="h-5 w-5 text-[#143B2B]" />
-          <div>
-            <h2 className="font-display text-xl font-extrabold">
-              Picnic Games ({data.games.length})
-            </h2>
-            <p className="text-xs text-[#4B5563]">
-              Launch any game live onto guest phones or run offline with
-              Screen-Down mode.
-            </p>
-          </div>
+      {/* Games Library */}
+      <section className={`${CARD_CLS} space-y-4`}>
+        <div>
+          <h2 className="font-display text-base font-bold text-neutral-900">
+            Picnic Games ({data.games.length})
+          </h2>
+          <p className="text-xs text-neutral-500">
+            Start a game live on guest phones or run it offline with Phones
+            Down.
+          </p>
         </div>
 
         <div className="grid md:grid-cols-2 gap-3">
@@ -491,27 +552,29 @@ export function GamesRunnerPanel({
             return (
               <div
                 key={game.id}
-                className={`rounded-2xl p-4 border flex flex-col justify-between gap-3 ${
+                className={`rounded-xl p-4 border flex flex-col justify-between gap-3 ${
                   isRunning
-                    ? "bg-[#BEF264]/35 border-[#0E2A1F]"
-                    : "bg-white border-[#EAE5D9]"
+                    ? "bg-emerald-50/60 border-[#0E2A1F]"
+                    : "bg-[#F4F5F6] border-neutral-200"
                 }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded bg-[#EAE5D9] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#111827]">
+                    <span className="rounded-full bg-white border border-neutral-200 px-2.5 py-0.5 text-[11px] font-medium text-neutral-700">
                       {game.engineType === "digital_assisted"
                         ? "Phone + Room"
                         : "Offline"}
                     </span>
-                    <span className="font-mono text-[10px] uppercase text-[#4B5563]">
-                      {game.durationMinutes}m · {game.vibeTag}
+                    <span className="text-xs text-neutral-500">
+                      {game.durationMinutes} min
                     </span>
                   </div>
-                  <h3 className="font-display text-base font-extrabold">
+                  <h3 className="font-display text-sm font-bold text-neutral-900">
                     {game.name}
                   </h3>
-                  <p className="text-xs text-[#4B5563]">{game.description}</p>
+                  <p className="text-xs text-neutral-600 leading-relaxed">
+                    {game.description}
+                  </p>
                 </div>
 
                 <button
@@ -520,10 +583,10 @@ export function GamesRunnerPanel({
                   onClick={() =>
                     void postGameAction({ action: "start", gameId: game.id })
                   }
-                  className="min-h-10 rounded-xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-xs px-4 inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  className={isRunning ? BTN_SECONDARY : BTN_PRIMARY}
                 >
                   <Play className="h-3.5 w-3.5" />
-                  {isRunning ? "Currently Running" : "Launch Game"}
+                  {isRunning ? "Running Now" : "Start Game"}
                 </button>
               </div>
             );

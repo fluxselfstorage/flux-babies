@@ -3,7 +3,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Lock, ShieldCheck } from "lucide-react";
+import { Lock } from "lucide-react";
+import {
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  INPUT_CLS,
+  LABEL_CLS,
+} from "@/components/admin/AdminUi";
 
 export function AdminLoginForm({
   isDemo,
@@ -43,31 +49,25 @@ export function AdminLoginForm({
   }
 
   return (
-    <div className="min-h-screen bg-[#0E2A1F] text-[#F7F5EE] flex items-center justify-center px-5 py-10">
-      <div className="w-full max-w-[420px] space-y-5">
-        <div className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-6 space-y-5 shadow-2xl">
-          <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#143B2B] font-bold">
-            <ShieldCheck className="h-4 w-4" />
-            Organiser Control Room
-          </div>
-
+    <div className="min-h-screen bg-[#F4F5F6] text-neutral-900 flex items-center justify-center px-5 py-10">
+      <div className="w-full max-w-[400px] space-y-5">
+        <div className="rounded-xl bg-white border border-neutral-200 p-6 space-y-5 shadow-xs">
           <div>
-            <h1 className="font-display text-2xl font-extrabold">
-              Flux Babies Admin
+            <p className="text-xs font-semibold text-[#0E2A1F]">
+              Flux Babies · Host
+            </p>
+            <h1 className="font-display text-2xl font-bold tracking-tight mt-1">
+              Host Sign-In
             </h1>
-            <p className="text-xs text-[#4B5563] mt-1">
-              Authorised picnic organisers only. Your guest session on{" "}
-              <span className="font-mono">/</span> stays completely separate.
+            <p className="text-xs text-neutral-500 mt-1">
+              Sign in to manage guests, teams, games, and playlist approvals.
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div className="space-y-1">
-              <label
-                htmlFor="admin-email"
-                className="text-xs font-semibold text-[#4B5563]"
-              >
-                Organiser Email
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="admin-email" className={LABEL_CLS}>
+                Host Email
               </label>
               <input
                 id="admin-email"
@@ -76,15 +76,12 @@ export function AdminLoginForm({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="ayomide@fluxlogistix.com"
-                className="w-full min-h-12 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
+                className={INPUT_CLS}
               />
             </div>
 
-            <div className="space-y-1">
-              <label
-                htmlFor="admin-password"
-                className="text-xs font-semibold text-[#4B5563]"
-              >
+            <div>
+              <label htmlFor="admin-password" className={LABEL_CLS}>
                 Password
               </label>
               <input
@@ -94,7 +91,7 @@ export function AdminLoginForm({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full min-h-12 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
+                className={INPUT_CLS}
               />
             </div>
 
@@ -107,19 +104,19 @@ export function AdminLoginForm({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full min-h-13 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              className={`${BTN_PRIMARY} w-full h-11`}
             >
               <Lock className="h-4 w-4" />
-              {submitting ? "Signing in..." : "Enter Control Room"}
+              {submitting ? "Signing in..." : "Sign In"}
             </button>
           </form>
 
           {isDemo && demoHint && (
-            <div className="rounded-2xl bg-[#EAE5D9]/80 p-3.5 space-y-2 text-xs">
-              <p className="font-mono font-bold uppercase text-[#0E2A1F]">
-                Local Demo Mode Credentials
+            <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-3.5 space-y-2 text-xs">
+              <p className="font-semibold text-neutral-800">
+                Demo Mode Credentials
               </p>
-              <p className="font-mono text-[#111827]">
+              <p className="font-mono text-neutral-600">
                 {demoHint.email} / {demoHint.password}
               </p>
               <button
@@ -128,17 +125,17 @@ export function AdminLoginForm({
                   setEmail(demoHint.email);
                   setPassword(demoHint.password);
                 }}
-                className="rounded-xl bg-[#0E2A1F] text-[#BEF264] px-3 py-1.5 font-bold cursor-pointer"
+                className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
               >
-                Fill Demo Organiser
+                Fill Demo Account
               </button>
             </div>
           )}
         </div>
 
-        <p className="text-center text-xs text-[#F7F5EE]/70">
-          <Link href="/" className="underline hover:text-[#BEF264]">
-            Back to Guest Experience
+        <p className="text-center text-xs text-neutral-500">
+          <Link href="/" className="hover:text-[#0E2A1F] underline">
+            Back to Guest App
           </Link>
         </p>
       </div>

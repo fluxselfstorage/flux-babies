@@ -4,20 +4,18 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Activity,
-  Award,
   ExternalLink,
   Gamepad2,
+  LayoutDashboard,
   LogOut,
   Music,
-  Radio,
   RotateCcw,
   Shuffle,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { useLiveEventSync } from "@/hooks/useLiveEventSync";
 import type { AdminDashboardDTO } from "@/lib/types";
+import { BTN_SECONDARY } from "@/components/admin/AdminUi";
 import { LiveControlPanel } from "@/components/admin/LiveControlPanel";
 import { SurprisePanel } from "@/components/admin/SurprisePanel";
 import { GuestsQrPanel } from "@/components/admin/GuestsQrPanel";
@@ -26,15 +24,8 @@ import { PlaylistModPanel } from "@/components/admin/PlaylistModPanel";
 import { GamesRunnerPanel } from "@/components/admin/GamesRunnerPanel";
 import { PollsAwardsPanel } from "@/components/admin/PollsAwardsPanel";
 
-type AdminTab =
-  | "live"
-  | "games"
-  | "polls"
-  | "surprises"
-  | "guests"
-  | "randomiser"
-  | "playlist"
-  | "logs";
+type HostTab = "overview" | "guests" | "teams" | "games" | "playlist";
+type GamesSubTab = "runner" | "surprises" | "polls";
 
 export function AdminControlRoom({
   initialData,
@@ -51,7 +42,8 @@ export function AdminControlRoom({
     },
   });
 
-  const [tab, setTab] = useState<AdminTab>("live");
+  const [tab, setTab] = useState<HostTab>("overview");
+  const [gamesSubTab, setGamesSubTab] = useState<GamesSubTab>("runner");
 
   const pendingSongsCount = data.songs.filter(
     (s) => s.status === "pending"
@@ -70,61 +62,69 @@ export function AdminControlRoom({
   }
 
   const tabs: Array<{
-    key: AdminTab;
+    key: HostTab;
     label: string;
-    icon: typeof Radio;
+    icon: typeof LayoutDashboard;
     badge?: number;
   }> = [
-    { key: "live", label: "Live Control", icon: Radio },
-    { key: "games", label: "Games", icon: Gamepad2 },
-    { key: "polls", label: "Polls & Awards", icon: Award },
-    { key: "surprises", label: "Surprises", icon: Sparkles },
-    { key: "guests", label: "Guests & QR", icon: Users },
-    { key: "randomiser", label: "Randomiser", icon: Shuffle },
+    { key: "overview", label: "Overview", icon: LayoutDashboard },
+    { key: "guests", label: "Guests", icon: Users },
+    { key: "teams", label: "Teams & Pairs", icon: Shuffle },
+    { key: "games", label: "Games & Polls", icon: Gamepad2 },
     {
       key: "playlist",
       label: "Playlist",
       icon: Music,
       badge: pendingSongsCount || undefined,
     },
-    { key: "logs", label: "Activity", icon: Activity },
   ];
 
   return (
-    <div className="min-h-screen bg-[#0E2A1F] text-[#F7F5EE]">
-      {/* Top Status Bar */}
-      <header className="sticky top-0 z-30 bg-[#091C14]/95 backdrop-blur-md border-b border-white/10 no-print">
-        <div className="mx-auto max-w-6xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-display text-lg font-extrabold">
-                  Flux Babies Control Room
-                </span>
-                <span className="rounded-full bg-[#BEF264] text-[#091C14] px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase">
-                  {data.mode === "demo" ? "Demo Mode" : "Live Supabase"}
-                </span>
-              </div>
-              <p className="text-xs text-[#F7F5EE]/70">
-                Organiser: {data.admin.displayName} · {checkedInCount}/
-                {data.guests.length} at park ·{" "}
-                {isOnline ? "Synced" : "Offline"}
-              </p>
-            </div>
+    <div className="min-h-screen bg-[#F4F5F6] text-neutral-900">
+      {/* Calm Sticky Host Header */}
+      <header className="sticky top-0 z-30 bg-white border-b border-neutral-200 no-print">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6 pt-3.5 pb-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <h1 className="font-display text-lg font-bold tracking-tight text-neutral-900">
+              Flux Babies · Host
+            </h1>
+            {data.mode === "demo" && (
+              <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 text-[11px] font-medium">
+                Demo Mode
+              </span>
+            )}
+            {!isOnline && (
+              <span className="rounded-full bg-red-50 border border-red-200 text-red-700 px-2.5 py-0.5 text-[11px] font-medium">
+                Offline
+              </span>
+            )}
+            <span className="hidden sm:inline text-xs text-neutral-500">
+              · {checkedInCount}/{data.guests.length} at park
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
+            {data.mode === "demo" && (
+              <button
+                type="button"
+                onClick={handleDemoReset}
+                className={`${BTN_SECONDARY} h-9 px-3 text-xs`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset Demo
+              </button>
+            )}
             <Link
               href="/"
               target="_blank"
-              className="min-h-10 rounded-xl bg-[#143B2B] border border-white/10 px-3.5 text-xs font-semibold text-[#BEF264] inline-flex items-center gap-1.5"
+              className={`${BTN_SECONDARY} h-9 px-3 text-xs`}
             >
-              Guest View <ExternalLink className="h-3.5 w-3.5" />
+              Guest App <ExternalLink className="h-3.5 w-3.5" />
             </Link>
             <button
               type="button"
               onClick={handleLogout}
-              className="min-h-10 rounded-xl bg-white/10 hover:bg-white/15 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className={`${BTN_SECONDARY} h-9 px-3 text-xs`}
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign Out
@@ -132,8 +132,8 @@ export function AdminControlRoom({
           </div>
         </div>
 
-        {/* Section Tabs */}
-        <div className="mx-auto max-w-6xl px-4 pb-2.5 flex gap-2 overflow-x-auto no-scrollbar sm:flex-wrap">
+        {/* 5 Clean Navigation Tabs */}
+        <div className="mx-auto max-w-5xl px-4 sm:px-6 flex gap-1 overflow-x-auto no-scrollbar">
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.key;
@@ -142,16 +142,16 @@ export function AdminControlRoom({
                 key={t.key}
                 type="button"
                 onClick={() => setTab(t.key)}
-                className={`shrink-0 min-h-10 rounded-xl px-3.5 text-xs font-bold inline-flex items-center gap-2 transition cursor-pointer ${
+                className={`shrink-0 px-3.5 py-2.5 text-sm font-medium inline-flex items-center gap-2 border-b-2 transition cursor-pointer ${
                   active
-                    ? "bg-[#BEF264] text-[#091C14]"
-                    : "bg-[#143B2B] text-[#F7F5EE]/80 hover:text-[#F7F5EE]"
+                    ? "border-[#0E2A1F] text-[#0E2A1F]"
+                    : "border-transparent text-neutral-500 hover:text-neutral-900"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-4 w-4" />
                 {t.label}
                 {t.badge !== undefined && (
-                  <span className="rounded-full bg-[#091C14] text-[#BEF264] px-1.5 py-0.5 text-[10px] font-mono">
+                  <span className="rounded-full bg-[#0E2A1F] text-white px-1.5 py-0.5 text-[10px] font-semibold leading-none">
                     {t.badge}
                   </span>
                 )}
@@ -161,74 +161,54 @@ export function AdminControlRoom({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        {tab === "live" && (
+      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-6">
+        {tab === "overview" && (
           <LiveControlPanel data={data} onRefresh={refresh} />
         )}
+
+        {tab === "guests" && <GuestsQrPanel data={data} onRefresh={refresh} />}
+
+        {tab === "teams" && <RandomiserPanel data={data} onRefresh={refresh} />}
+
         {tab === "games" && (
-          <GamesRunnerPanel data={data} onRefresh={refresh} />
+          <div className="space-y-5">
+            <div className="inline-flex rounded-xl bg-white border border-neutral-200 p-1 gap-1">
+              {(
+                [
+                  { key: "runner", label: "Game Runner" },
+                  { key: "surprises", label: "Surprise Drop" },
+                  { key: "polls", label: "Polls & Awards" },
+                ] as const
+              ).map((sub) => (
+                <button
+                  key={sub.key}
+                  type="button"
+                  onClick={() => setGamesSubTab(sub.key)}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                    gamesSubTab === sub.key
+                      ? "bg-[#0E2A1F] text-white"
+                      : "text-neutral-600 hover:text-neutral-900"
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+
+            {gamesSubTab === "runner" && (
+              <GamesRunnerPanel data={data} onRefresh={refresh} />
+            )}
+            {gamesSubTab === "surprises" && (
+              <SurprisePanel data={data} onRefresh={refresh} />
+            )}
+            {gamesSubTab === "polls" && (
+              <PollsAwardsPanel data={data} onRefresh={refresh} />
+            )}
+          </div>
         )}
-        {tab === "polls" && (
-          <PollsAwardsPanel data={data} onRefresh={refresh} />
-        )}
-        {tab === "surprises" && (
-          <SurprisePanel data={data} onRefresh={refresh} />
-        )}
-        {tab === "guests" && (
-          <GuestsQrPanel data={data} onRefresh={refresh} />
-        )}
-        {tab === "randomiser" && (
-          <RandomiserPanel data={data} onRefresh={refresh} />
-        )}
+
         {tab === "playlist" && (
           <PlaylistModPanel data={data} onRefresh={refresh} />
-        )}
-        {tab === "logs" && (
-          <div className="space-y-4">
-            {data.mode === "demo" && (
-              <div className="rounded-3xl bg-[#143B2B] border border-[#BEF264]/30 p-5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-display font-bold text-base">
-                    Demo Mode Reset
-                  </p>
-                  <p className="text-xs text-[#F7F5EE]/75">
-                    Restore the original 11 crew members, songs, and Before
-                    Arrival stage.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleDemoReset}
-                  className="min-h-11 rounded-2xl bg-[#BEF264] text-[#091C14] font-display font-bold text-xs px-4 inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  Reset Demo State
-                </button>
-              </div>
-            )}
-
-            <div className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-3">
-              <h2 className="font-display text-xl font-extrabold">
-                Activity Audit Log
-              </h2>
-              <div className="space-y-2">
-                {data.activityLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="rounded-2xl bg-white border border-[#EAE5D9] px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <span className="font-bold">{log.actorName}</span>{" "}
-                      <span className="text-[#4B5563]">· {log.action}</span>
-                    </div>
-                    <span className="font-mono text-[11px] text-[#4B5563]">
-                      {new Date(log.createdAt).toLocaleTimeString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
         )}
       </main>
     </div>

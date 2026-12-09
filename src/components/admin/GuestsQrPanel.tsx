@@ -21,6 +21,16 @@ import type {
   ContributionStatus,
   GuestAdminDTO,
 } from "@/lib/types";
+import {
+  BTN_ICON_DESTRUCTIVE,
+  BTN_ICON_SECONDARY,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_CLS,
+  INPUT_CLS,
+  LABEL_CLS,
+  TEXTAREA_CLS,
+} from "@/components/admin/AdminUi";
 
 export function GuestsQrPanel({
   data,
@@ -37,10 +47,10 @@ export function GuestsQrPanel({
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
 
-  // Add guest modal
+  // Add guest modal — Contribution starts EMPTY (""), NEVER "0"
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
-  const [newContribAmount, setNewContribAmount] = useState("0");
+  const [newContribAmount, setNewContribAmount] = useState("");
   const [createdNotice, setCreatedNotice] = useState<{
     name: string;
     inviteCode: string;
@@ -54,7 +64,7 @@ export function GuestsQrPanel({
   const [editMission, setEditMission] = useState("");
   const [editContribStatus, setEditContribStatus] =
     useState<ContributionStatus>("unpaid");
-  const [editContribAmount, setEditContribAmount] = useState("0");
+  const [editContribAmount, setEditContribAmount] = useState("");
   const [editContribNote, setEditContribNote] = useState("");
   const [resetPinResult, setResetPinResult] = useState<string | null>(null);
 
@@ -70,7 +80,7 @@ export function GuestsQrPanel({
     void QRCode.toDataURL(venueQrUrl, {
       width: 320,
       margin: 2,
-      color: { dark: "#0E2A1F", light: "#F7F5EE" },
+      color: { dark: "#0E2A1F", light: "#FFFFFF" },
     }).then(setQrDataUrl);
   }, [venueQrUrl]);
 
@@ -83,7 +93,7 @@ export function GuestsQrPanel({
   function buildWhatsappInvite(guest: GuestAdminDTO, pinHint?: string) {
     const link = `${origin}/join/${guest.inviteCode}`;
     const pinLine = pinHint ? `\nBackup PIN: ${pinHint}` : "";
-    return `Hey ${guest.displayName}! Here's your personal Flux Babies picnic link for Dec 23 at Ndubuisi Kanu Park: ${link}${pinLine}\n\nTap it to confirm RSVP and drop your songs on the playlist!`;
+    return `Hey ${guest.displayName}! Here's your personal Flux Babies picnic link for Dec 23 at Ndubuisi Kanu Park: ${link}${pinLine}\n\nTap it to RSVP and add your 3 secret songs to the playlist!`;
   }
 
   async function handleAddGuest(e: React.FormEvent) {
@@ -93,7 +103,9 @@ export function GuestsQrPanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         displayName: newName,
-        contributionAmount: Number(newContribAmount) || 0,
+        contributionAmount: newContribAmount.trim()
+          ? Number(newContribAmount) || 0
+          : 0,
       }),
     });
     const json = await res.json();
@@ -104,7 +116,7 @@ export function GuestsQrPanel({
         pin: json.oneTimePin,
       });
       setNewName("");
-      setNewContribAmount("0");
+      setNewContribAmount("");
       setAddOpen(false);
       await onRefresh();
     }
@@ -116,7 +128,9 @@ export function GuestsQrPanel({
     setEditNickname(guest.nickname || guest.nicknameDraft);
     setEditMission(guest.secretMission || guest.secretMissionDraft);
     setEditContribStatus(guest.contributionStatus);
-    setEditContribAmount(String(guest.contributionAmount));
+    setEditContribAmount(
+      guest.contributionAmount ? String(guest.contributionAmount) : ""
+    );
     setEditContribNote(guest.contributionNote);
     setResetPinResult(null);
   }
@@ -134,7 +148,9 @@ export function GuestsQrPanel({
         secretMission: editingGuest.checkedInAt ? editMission : undefined,
         secretMissionDraft: editMission,
         contributionStatus: editContribStatus,
-        contributionAmount: Number(editContribAmount) || 0,
+        contributionAmount: editContribAmount.trim()
+          ? Number(editContribAmount) || 0
+          : 0,
         contributionNote: editContribNote,
       }),
     });
@@ -188,85 +204,272 @@ export function GuestsQrPanel({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { label: "Invited", val: data.guests.length },
-          { label: "RSVP Going", val: goingCount },
+          { label: "Going", val: goingCount },
           { label: "Checked In", val: checkedInCount },
           { label: "Paid Token", val: paidCount },
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className="rounded-2xl bg-[#F7F5EE] text-[#111827] p-4"
+            className="rounded-xl bg-white border border-neutral-200 p-4"
           >
-            <p className="text-[11px] font-mono uppercase tracking-wider text-[#4B5563]">
-              {kpi.label}
-            </p>
-            <p className="font-display text-2xl font-extrabold mt-1">
+            <p className="text-xs font-medium text-neutral-500">{kpi.label}</p>
+            <p className="font-display text-2xl font-bold text-neutral-900 mt-1 tabular-nums">
               {kpi.val}
             </p>
           </div>
         ))}
       </div>
 
-      {/* Printable Park Gate QR Card */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 flex flex-col sm:flex-row items-center gap-5">
-        <div className="shrink-0 rounded-2xl bg-[#0E2A1F] p-3 text-center">
+      {/* One-time Created Guest Credentials Banner */}
+      {createdNotice && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] p-4 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold text-sm">
+              Added {createdNotice.name} — share their link and backup PIN
+            </p>
+            <button
+              type="button"
+              onClick={() => setCreatedNotice(null)}
+              className="h-7 w-7 rounded-lg hover:bg-emerald-100 flex items-center justify-center cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <p className="font-mono text-xs text-neutral-700 break-all">
+            {origin}/join/{createdNotice.inviteCode} · PIN:{" "}
+            <strong className="text-[#0E2A1F]">{createdNotice.pin}</strong>
+          </p>
+        </div>
+      )}
+
+      {/* Guest List */}
+      <section className={`${CARD_CLS} space-y-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-base font-bold text-neutral-900">
+              Guests &amp; Contributions
+            </h2>
+            <p className="text-xs text-neutral-500">
+              Payment status is only visible to hosts.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setNewName("");
+              setNewContribAmount("");
+              setAddOpen(true);
+            }}
+            className={BTN_PRIMARY}
+          >
+            <UserPlus className="h-4 w-4" />
+            Add Guest
+          </button>
+        </div>
+
+        <div className="divide-y divide-neutral-100 border-t border-neutral-100">
+          {data.guests.map((guest) => (
+            <div
+              key={guest.id}
+              className="py-3.5 flex flex-wrap items-start justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-sm text-neutral-900">
+                    {guest.displayName}
+                  </p>
+                  <span className="font-mono text-[11px] bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-md">
+                    {guest.inviteCode}
+                  </span>
+                  {guest.isPotentialDuplicate && (
+                    <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2 py-0.5 text-[11px] font-medium">
+                      Possible duplicate
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-neutral-500">
+                  RSVP:{" "}
+                  <strong className="text-neutral-700 capitalize">
+                    {guest.rsvpStatus.replace("_", " ")}
+                  </strong>{" "}
+                  · Token:{" "}
+                  <strong className="text-neutral-700 capitalize">
+                    {guest.contributionStatus} (₦
+                    {guest.contributionAmount.toLocaleString()})
+                  </strong>
+                </p>
+                {guest.funFact && (
+                  <p className="text-xs text-neutral-600 bg-[#F4F5F6] rounded-lg px-2.5 py-1.5">
+                    <span className="font-medium text-neutral-800">
+                      Fun fact:
+                    </span>{" "}
+                    {guest.funFact}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(`inv-${guest.id}`, buildWhatsappInvite(guest))
+                  }
+                  className={`${BTN_SECONDARY} h-9 px-3 text-xs`}
+                >
+                  {copiedKey === `inv-${guest.id}` ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" /> Copy WhatsApp Link
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch(`/api/admin/guests/${guest.id}`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        checkedIn: !Boolean(guest.checkedInAt),
+                      }),
+                    });
+                    await onRefresh();
+                  }}
+                  className={`h-9 rounded-xl px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition border ${
+                    guest.checkedInAt
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : "bg-white border-neutral-300 text-neutral-700 hover:bg-neutral-50"
+                  }`}
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  {guest.checkedInAt ? "Checked In" : "Check In"}
+                </button>
+
+                {data.teams.length > 0 &&
+                  Boolean(guest.checkedInAt) &&
+                  !assignedTeamGuestIds.has(guest.id) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch("/api/admin/randomiser/teams", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: "drop_latecomer",
+                            guestId: guest.id,
+                          }),
+                        });
+                        await onRefresh();
+                      }}
+                      className={`${BTN_PRIMARY} h-9 px-3 text-xs`}
+                    >
+                      Add to Smallest Team
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  onClick={() => openEdit(guest)}
+                  className={`${BTN_SECONDARY} h-9 px-3 text-xs`}
+                >
+                  Edit
+                </button>
+
+                <button
+                  type="button"
+                  title="Merge duplicate guest"
+                  aria-label={`Merge ${guest.displayName}`}
+                  onClick={() => {
+                    setMergeSource(guest);
+                    setMergeTargetId("");
+                  }}
+                  className={BTN_ICON_SECONDARY}
+                >
+                  <GitMerge className="h-3.5 w-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label={`Delete ${guest.displayName}`}
+                  onClick={async () => {
+                    await fetch(`/api/admin/guests/${guest.id}`, {
+                      method: "DELETE",
+                    });
+                    await onRefresh();
+                  }}
+                  className={BTN_ICON_DESTRUCTIVE}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Printable Park Check-In QR */}
+      <section
+        className={`${CARD_CLS} flex flex-col sm:flex-row items-center gap-5`}
+      >
+        <div className="shrink-0 rounded-xl bg-[#F4F5F6] border border-neutral-200 p-3 text-center">
           {qrDataUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={qrDataUrl}
               alt="Ndubuisi Kanu Park Check-In QR"
-              className="w-40 h-40 rounded-xl"
+              className="w-36 h-36 rounded-lg"
             />
           )}
-          <p className="font-mono text-[11px] text-[#BEF264] mt-2">
+          <p className="font-mono text-[11px] text-neutral-500 mt-2">
             {data.event.venueGateCode}
           </p>
         </div>
 
         <div className="flex-1 space-y-3 text-center sm:text-left">
-          <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#143B2B] font-bold">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0E2A1F]">
             <QrCode className="h-4 w-4" />
-            Physical Park Gate QR Code
+            Park Check-In QR
           </div>
-          <h3 className="font-display text-xl font-extrabold">
-            Print &amp; bring this to Ndubuisi Kanu Park
-          </h3>
-          <p className="text-xs text-[#4B5563] leading-relaxed">
-            Guests must scan this venue-gated QR at the park to switch from
-            signed-in to physically Checked In (preventing remote prank
-            check-ins from traffic).
+          <p className="text-sm text-neutral-700 leading-relaxed">
+            Print this QR for the park entrance. Guests scan it when they
+            arrive.
           </p>
-          <p className="font-mono text-[11px] bg-white border border-[#EAE5D9] rounded-xl px-3 py-2 break-all">
+          <p className="font-mono text-xs bg-[#F4F5F6] border border-neutral-200 rounded-xl px-3 py-2 break-all text-neutral-600">
             {venueQrUrl}
           </p>
           <div className="flex flex-wrap gap-2 justify-center sm:justify-start no-print">
             <button
               type="button"
               onClick={() => copyText("venue-qr", venueQrUrl)}
-              className="min-h-10 rounded-xl bg-[#0E2A1F] text-[#BEF264] text-xs font-bold px-3.5 inline-flex items-center gap-1.5 cursor-pointer"
+              className={BTN_PRIMARY}
             >
               {copiedKey === "venue-qr" ? (
-                <Check className="h-3.5 w-3.5" />
+                <Check className="h-4 w-4" />
               ) : (
-                <Copy className="h-3.5 w-3.5" />
+                <Copy className="h-4 w-4" />
               )}
-              Copy URL
+              Copy Link
             </button>
             {qrDataUrl && (
               <a
                 href={qrDataUrl}
-                download="flux-babies-park-gate-qr.png"
-                className="min-h-10 rounded-xl bg-[#EAE5D9] text-[#111827] text-xs font-bold px-3.5 inline-flex items-center gap-1.5"
+                download="flux-babies-park-qr.png"
+                className={BTN_SECONDARY}
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-4 w-4" />
                 Download PNG
               </a>
             )}
             <button
               type="button"
               onClick={() => window.print()}
-              className="min-h-10 rounded-xl bg-[#EAE5D9] text-[#111827] text-xs font-bold px-3.5 inline-flex items-center gap-1.5 cursor-pointer"
+              className={BTN_SECONDARY}
             >
-              <Printer className="h-3.5 w-3.5" />
+              <Printer className="h-4 w-4" />
               Print
             </button>
             <button
@@ -279,419 +482,293 @@ export function GuestsQrPanel({
                 });
                 await onRefresh();
               }}
-              className="min-h-10 rounded-xl bg-white border border-[#EAE5D9] text-[#4B5563] text-xs font-bold px-3.5 inline-flex items-center gap-1.5 cursor-pointer"
+              className={BTN_SECONDARY}
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Rotate Gate Code
+              <RefreshCw className="h-4 w-4" />
+              Rotate Code
             </button>
           </div>
-        </div>
-      </section>
-
-      {/* One-time Created Guest Credentials Banner */}
-      {createdNotice && (
-        <div className="rounded-3xl bg-[#BEF264] text-[#091C14] p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="font-display font-extrabold text-sm">
-              Added {createdNotice.name}! Share this one-time PIN:
-            </p>
-            <button
-              type="button"
-              onClick={() => setCreatedNotice(null)}
-              className="h-7 w-7 rounded-full bg-black/10 flex items-center justify-center cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <p className="font-mono text-xs">
-            Invite URL: {origin}/join/{createdNotice.inviteCode} · Backup PIN:{" "}
-            <strong>{createdNotice.pin}</strong>
-          </p>
-        </div>
-      )}
-
-      {/* Guest Roster */}
-      <section className="rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-xl font-extrabold">
-              Guest Manager &amp; Contributions
-            </h3>
-            <p className="text-xs text-[#4B5563]">
-              Contribution statuses stay strictly private to organisers.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            className="min-h-11 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-xs px-4 inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <UserPlus className="h-4 w-4" />
-            Add Guest
-          </button>
-        </div>
-
-        <div className="space-y-2.5">
-          {data.guests.map((guest) => (
-            <div
-              key={guest.id}
-              className="rounded-2xl bg-white border border-[#EAE5D9] p-4 space-y-3"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-display font-bold text-base">
-                      {guest.displayName}
-                    </p>
-                    <span className="font-mono text-[11px] bg-[#EAE5D9] px-2 py-0.5 rounded-md">
-                      {guest.inviteCode}
-                    </span>
-                    {guest.isPotentialDuplicate && (
-                      <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
-                        Possible Duplicate
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-[#4B5563] mt-0.5">
-                    RSVP:{" "}
-                    <strong className="capitalize">
-                      {guest.rsvpStatus.replace("_", " ")}
-                    </strong>{" "}
-                    · Token:{" "}
-                    <strong className="capitalize">
-                      {guest.contributionStatus} (₦
-                      {guest.contributionAmount.toLocaleString()})
-                    </strong>
-                  </p>
-                  {guest.funFact && (
-                    <p className="text-xs text-[#143B2B] mt-1 bg-[#F7F5EE] border border-[#EAE5D9] rounded-lg px-2.5 py-1.5">
-                      <strong className="font-mono text-[10px] uppercase mr-1.5">
-                        Fun Fact:
-                      </strong>
-                      {guest.funFact}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyText(
-                        `inv-${guest.id}`,
-                        buildWhatsappInvite(guest)
-                      )
-                    }
-                    className="min-h-9 rounded-xl bg-[#EAE5D9] px-3 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    {copiedKey === `inv-${guest.id}` ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" /> Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" /> WhatsApp Invite
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch(`/api/admin/guests/${guest.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          checkedIn: !Boolean(guest.checkedInAt),
-                        }),
-                      });
-                      await onRefresh();
-                    }}
-                    className={`min-h-9 rounded-xl px-3 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                      guest.checkedInAt
-                        ? "bg-[#BEF264] text-[#091C14]"
-                        : "bg-white border border-[#EAE5D9] text-[#4B5563]"
-                    }`}
-                  >
-                    <UserCheck className="h-3.5 w-3.5" />
-                    {guest.checkedInAt ? "At Park" : "Mark Checked In"}
-                  </button>
-
-                  {data.teams.length > 0 &&
-                    Boolean(guest.checkedInAt) &&
-                    !assignedTeamGuestIds.has(guest.id) && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await fetch("/api/admin/randomiser/teams", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              action: "drop_latecomer",
-                              guestId: guest.id,
-                            }),
-                          });
-                          await onRefresh();
-                        }}
-                        className="min-h-9 rounded-xl bg-[#0E2A1F] text-[#BEF264] px-3 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        Drop Into Smallest Team
-                      </button>
-                    )}
-
-                  <button
-                    type="button"
-                    onClick={() => openEdit(guest)}
-                    className="min-h-9 rounded-xl bg-[#0E2A1F] text-[#BEF264] px-3 text-xs font-semibold cursor-pointer"
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    type="button"
-                    title="Merge duplicate guest"
-                    onClick={() => {
-                      setMergeSource(guest);
-                      setMergeTargetId("");
-                    }}
-                    className="min-h-9 rounded-xl bg-[#EAE5D9] px-2.5 text-xs font-semibold inline-flex items-center cursor-pointer"
-                  >
-                    <GitMerge className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label={`Delete ${guest.displayName}`}
-                    onClick={async () => {
-                      await fetch(`/api/admin/guests/${guest.id}`, {
-                        method: "DELETE",
-                      });
-                      await onRefresh();
-                    }}
-                    className="min-h-9 rounded-xl bg-red-50 text-red-700 px-2.5 inline-flex items-center cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
         </div>
       </section>
 
       {/* Add Guest Modal */}
       {addOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div
+          onClick={() => setAddOpen(false)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handleAddGuest}
-            className="w-full max-w-md rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl bg-white border border-neutral-200 text-neutral-900 p-5 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-extrabold">
-                Add Invited Guest
-              </h3>
+              <h3 className="font-display text-lg font-bold">Add Guest</h3>
               <button
                 type="button"
                 onClick={() => setAddOpen(false)}
-                className="h-8 w-8 rounded-full bg-[#EAE5D9] flex items-center justify-center cursor-pointer"
+                aria-label="Close modal"
+                className="h-8 w-8 rounded-lg hover:bg-neutral-100 flex items-center justify-center cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <input
-              required
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Display Name (e.g. Chidi)"
-              className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-            />
-            <input
-              type="number"
-              min={0}
-              value={newContribAmount}
-              onChange={(e) => setNewContribAmount(e.target.value)}
-              placeholder="Contribution Amount (₦)"
-              className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-            />
-            <button
-              type="submit"
-              className="w-full min-h-12 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-sm cursor-pointer"
-            >
-              Generate Invite Link &amp; PIN
-            </button>
+
+            <div>
+              <label htmlFor="add-guest-name" className={LABEL_CLS}>
+                Name
+              </label>
+              <input
+                id="add-guest-name"
+                required
+                autoFocus
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. Chidi"
+                className={INPUT_CLS}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="add-guest-contrib" className={LABEL_CLS}>
+                Contribution ₦ (optional)
+              </label>
+              <input
+                id="add-guest-contrib"
+                type="number"
+                min={0}
+                value={newContribAmount}
+                onChange={(e) => setNewContribAmount(e.target.value)}
+                placeholder="Leave blank if unpaid"
+                className={INPUT_CLS}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setAddOpen(false)}
+                className={BTN_SECONDARY}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={BTN_PRIMARY}>
+                Add &amp; Generate Link
+              </button>
+            </div>
           </form>
         </div>
       )}
 
       {/* Edit Guest Modal */}
       {editingGuest && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div
+          onClick={() => setEditingGuest(null)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handleSaveEdit}
-            className="w-full max-w-md rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-3.5 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl bg-white border border-neutral-200 text-neutral-900 p-5 space-y-3.5 max-h-[90vh] overflow-y-auto shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-extrabold">
+              <h3 className="font-display text-lg font-bold">
                 Edit {editingGuest.displayName}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingGuest(null)}
-                className="h-8 w-8 rounded-full bg-[#EAE5D9] flex items-center justify-center cursor-pointer"
+                aria-label="Close edit modal"
+                className="h-8 w-8 rounded-lg hover:bg-neutral-100 flex items-center justify-center cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[#4B5563]">
+            <div>
+              <label htmlFor="edit-guest-name" className={LABEL_CLS}>
                 Display Name
               </label>
               <input
+                id="edit-guest-name"
                 required
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
-                className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
+                className={INPUT_CLS}
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[#4B5563]">
+            <div>
+              <label htmlFor="edit-guest-nickname" className={LABEL_CLS}>
                 Nickname / Alias
               </label>
               <input
+                id="edit-guest-nickname"
                 value={editNickname}
                 onChange={(e) => setEditNickname(e.target.value)}
-                className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
+                className={INPUT_CLS}
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[#4B5563]">
+            <div>
+              <label htmlFor="edit-guest-mission" className={LABEL_CLS}>
                 Secret Mission
               </label>
               <textarea
+                id="edit-guest-mission"
                 rows={2}
                 value={editMission}
                 onChange={(e) => setEditMission(e.target.value)}
-                className="w-full rounded-2xl bg-white border border-[#EAE5D9] p-3 text-sm"
+                className={TEXTAREA_CLS}
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#4B5563]">
-                  Contribution Status
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="edit-contrib-status" className={LABEL_CLS}>
+                  Payment Status
                 </label>
                 <select
+                  id="edit-contrib-status"
                   value={editContribStatus}
                   onChange={(e) =>
                     setEditContribStatus(e.target.value as ContributionStatus)
                   }
-                  className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3 text-sm"
+                  className={INPUT_CLS}
                 >
                   <option value="unpaid">Unpaid</option>
                   <option value="partial">Partial</option>
                   <option value="paid">Paid</option>
                 </select>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#4B5563]">
-                  Amount (₦)
+              <div>
+                <label htmlFor="edit-contrib-amount" className={LABEL_CLS}>
+                  Contribution (₦)
                 </label>
                 <input
+                  id="edit-contrib-amount"
                   type="number"
                   min={0}
                   value={editContribAmount}
                   onChange={(e) => setEditContribAmount(e.target.value)}
-                  className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3 text-sm"
+                  placeholder="0"
+                  className={INPUT_CLS}
                 />
               </div>
             </div>
 
-            <input
-              value={editContribNote}
-              onChange={(e) => setEditContribNote(e.target.value)}
-              placeholder="Private contribution note..."
-              className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-            />
+            <div>
+              <label htmlFor="edit-contrib-note" className={LABEL_CLS}>
+                Private Note (Optional)
+              </label>
+              <input
+                id="edit-contrib-note"
+                value={editContribNote}
+                onChange={(e) => setEditContribNote(e.target.value)}
+                placeholder="e.g. Sent transfer receipt on WhatsApp"
+                className={INPUT_CLS}
+              />
+            </div>
 
-            <div className="rounded-2xl bg-[#EAE5D9]/60 p-3 flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-3 flex items-center justify-between gap-2">
               <div className="text-xs">
-                <p className="font-bold">Personal PIN</p>
+                <p className="font-semibold text-neutral-900">Personal PIN</p>
                 {resetPinResult ? (
                   <p className="font-mono text-sm font-bold text-[#0E2A1F]">
                     New PIN: {resetPinResult}
                   </p>
                 ) : (
-                  <p className="text-[#4B5563]">Stored securely as hash</p>
+                  <p className="text-neutral-500">Encrypted</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => void handleRegeneratePin(editingGuest.id)}
-                className="min-h-9 rounded-xl bg-white px-3 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                className={`${BTN_SECONDARY} h-9 px-3 text-xs`}
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 Reset PIN
               </button>
             </div>
 
-            <button
-              type="submit"
-              className="w-full min-h-12 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-sm cursor-pointer"
-            >
-              Save Changes
-            </button>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingGuest(null)}
+                className={BTN_SECONDARY}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={BTN_PRIMARY}>
+                Save Changes
+              </button>
+            </div>
           </form>
         </div>
       )}
 
       {/* Merge Duplicate Modal */}
       {mergeSource && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div
+          onClick={() => setMergeSource(null)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handleMerge}
-            className="w-full max-w-md rounded-3xl bg-[#F7F5EE] text-[#111827] p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl bg-white border border-neutral-200 text-neutral-900 p-5 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-extrabold">
+              <h3 className="font-display text-lg font-bold">
                 Merge Duplicate Guest
               </h3>
               <button
                 type="button"
                 onClick={() => setMergeSource(null)}
-                className="h-8 w-8 rounded-full bg-[#EAE5D9] flex items-center justify-center cursor-pointer"
+                aria-label="Close merge modal"
+                className="h-8 w-8 rounded-lg hover:bg-neutral-100 flex items-center justify-center cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-[#4B5563]">
-              Merge <strong>{mergeSource.displayName}</strong> into the primary
-              guest record below. Songs, votes, RSVPs, and check-ins will be
-              safely transferred before removing the duplicate.
+            <p className="text-xs text-neutral-600 leading-relaxed">
+              Move all songs, votes, and check-ins from{" "}
+              <strong>{mergeSource.displayName}</strong> into the primary guest
+              below, then delete the duplicate entry.
             </p>
-            <select
-              required
-              value={mergeTargetId}
-              onChange={(e) => setMergeTargetId(e.target.value)}
-              className="w-full min-h-11 rounded-2xl bg-white border border-[#EAE5D9] px-3.5 text-sm"
-            >
-              <option value="">Select primary guest to keep...</option>
-              {data.guests
-                .filter((g) => g.id !== mergeSource.id)
-                .map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.displayName} ({g.inviteCode})
-                  </option>
-                ))}
-            </select>
-            <button
-              type="submit"
-              className="w-full min-h-12 rounded-2xl bg-[#0E2A1F] text-[#BEF264] font-display font-bold text-sm cursor-pointer"
-            >
-              Merge &amp; Remove Duplicate
-            </button>
+            <div>
+              <label htmlFor="merge-target-select" className={LABEL_CLS}>
+                Primary Guest to Keep
+              </label>
+              <select
+                id="merge-target-select"
+                required
+                value={mergeTargetId}
+                onChange={(e) => setMergeTargetId(e.target.value)}
+                className={INPUT_CLS}
+              >
+                <option value="">Select primary guest...</option>
+                {data.guests
+                  .filter((g) => g.id !== mergeSource.id)
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.displayName} ({g.inviteCode})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMergeSource(null)}
+                className={BTN_SECONDARY}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={BTN_PRIMARY}>
+                Merge &amp; Remove Duplicate
+              </button>
+            </div>
           </form>
         </div>
       )}

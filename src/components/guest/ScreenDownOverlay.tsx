@@ -19,45 +19,44 @@ export function ScreenDownOverlay({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-50 forest-grain text-[#F4F0E6] flex flex-col justify-between px-6 py-10 overflow-hidden"
+          className="fixed inset-0 z-50 bg-[#0E2A1F] text-white flex flex-col justify-between px-6 py-10 overflow-hidden"
         >
-          {/* Calm ambient radial pulse — sharp Swiss poster center */}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="poster-ambient-ring h-[72vw] w-[72vw] max-h-[420px] max-w-[420px] rounded-full border border-[#C8F558]/30" />
+            <div className="poster-ambient-ring h-[72vw] w-[72vw] max-h-[400px] max-w-[400px] rounded-full border border-emerald-300/25" />
           </div>
 
-          <div className="relative z-10 flex items-center justify-between border-b border-white/15 pb-3 font-mono text-[10px] uppercase tracking-[0.22em] text-[#C8F558]">
-            <span>PHONES DOWN</span>
-            <span>IKEJA · DEC 23</span>
+          <div className="relative z-10 flex items-center justify-between border-b border-white/15 pb-3 text-xs font-medium text-emerald-300">
+            <span>Phones Down</span>
+            <span>Dec 23 · Ikeja</span>
           </div>
 
           <motion.div
-            initial={{ y: 14, opacity: 0 }}
+            initial={{ y: 12, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-10 space-y-6 my-auto py-6"
           >
             <div className="space-y-2">
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#C8F558]">
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
                 {title || "Live Activity"}
               </p>
-              <p className="text-base leading-relaxed text-[#F4F0E6]/85 max-w-md">
+              <p className="text-base leading-relaxed text-white/85 max-w-md">
                 {instructions}
               </p>
             </div>
 
-            <div className="border-y-2 border-[#C8F558] py-6">
-              <h2 className="font-display text-[2.45rem] sm:text-5xl font-extrabold uppercase tracking-[-0.04em] leading-[0.94] text-[#C8F558]">
-                PUT YOUR PHONE DOWN.
+            <div className="border-y border-white/20 py-6">
+              <h2 className="font-display text-4xl font-extrabold tracking-tight leading-[1.04] text-white">
+                Put your phone down.
                 <br />
-                GO MAKE MEMORIES.
+                Enjoy the moment.
               </h2>
             </div>
           </motion.div>
 
-          <div className="relative z-10 flex items-center justify-between border-t border-white/15 pt-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[#F4F0E6]/65">
-            <span>FLUX BABIES · DEC 23</span>
-            <span>UPDATES AUTOMATICALLY</span>
+          <div className="relative z-10 flex items-center justify-between border-t border-white/15 pt-3 text-xs text-white/60">
+            <span>Flux Babies</span>
+            <span>Updates automatically</span>
           </div>
         </motion.div>
       )}

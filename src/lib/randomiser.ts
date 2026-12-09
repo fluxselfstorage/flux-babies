@@ -312,6 +312,19 @@ export function dealMafiaRoles(
 }
 
 /**
+ * Privately selects 1–2 random Impostors from checked-in guests
+ * (1 Impostor for <7 players, 2 Impostors for 7+ players).
+ */
+export function dealImpostors(guests: GuestRecord[]): string[] {
+  const checkedIn = guests.filter((g) => Boolean(g.checkedInAt));
+  const pool = checkedIn.length > 0 ? checkedIn : guests;
+  const shuffled = shuffleArray(pool);
+  if (shuffled.length === 0) return [];
+  const impostorCount = shuffled.length >= 7 ? 2 : 1;
+  return shuffled.slice(0, impostorCount).map((g) => g.id);
+}
+
+/**
  * Picks an anonymous RSVP Secret Ammo (funFact) from checked-in guests
  * (falling back to any guest with a funFact if needed).
  */
