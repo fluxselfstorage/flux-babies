@@ -1,0 +1,2522 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  generateGateCode,
+  generateInviteCode,
+  generatePin,
+  hashPin,
+  verifyPin,
+} from "@/lib/auth/crypto";
+import {
+  assignUniquePoolDrafts,
+  dealMafiaRoles,
+  findSmallestTeamId,
+  generateBalancedTeams,
+  generateSmartPairings,
+  normalizeGuestName,
+  normalizeSongKey,
+  pickWhoDroppedTrack,
+  pickWhoSaidItFact,
+  shuffleArray,
+} from "@/lib/randomiser";
+import { parseSpotifyTrackId } from "@/lib/spotify";
+import {
+  buildAwardAdminDTOs,
+  buildGameScoreAdminDTOs,
+  buildLeaderboardDTO,
+  buildParkQuoteAdminDTOs,
+  buildPollAdminDTOs,
+  buildSongAdminDTOs,
+  sanitizeGuestDashboard,
+  sanitizePublicOverview,
+  toGuestAdminDTO,
+} from "@/lib/data/dto";
+import {
+  CURATED_GAMES_LIBRARY,
+  DEFAULT_AWARDS_LIBRARY,
+} from "@/lib/data/games-library";
+import type {
+  AwardActionInput,
+  CreateGuestInput,
+  CreateSurpriseInput,
+  EventRepository,
+  EventUpdatePatch,
+  GameSessionActionInput,
+  MissionActionInput,
+  PairingActionInput,
+  PollActionInput,
+  SurpriseActionInput,
+  TeamActionInput,
+  UpdateGuestAdminInput,
+} from "@/lib/data/repository";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import type {
+  ActivityLogRecord,
+  AdminDashboardDTO,
+  Announcement,
+  AssignmentHistoryRecord,
+  AwardRecord,
+  AwardVoteRecord,
+  EventConfig,
+  EventStage,
+  GamePrompt,
+  GameRecord,
+  GameRoundState,
+  GameScoreRecord,
+  GameSessionRecord,
+  GuestAdminDTO,
+  GuestDashboardDTO,
+  GuestRecord,
+  PairingMemberRecord,
+  PairingRoundDTO,
+  PairingRoundRecord,
+  ParkQuoteRecord,
+  PollOptionRecord,
+  PollRecord,
+  PollVoteRecord,
+  PoolItem,
+  PublicEventOverviewDTO,
+  RsvpStatus,
+  SongCategory,
+  SongStatus,
+  SongSubmissionRecord,
+  SongVoteRecord,
+  SurpriseRecord,
+  TeamMemberRecord,
+  TeamRecord,
+  TeamWithMembersDTO,
+} from "@/lib/types";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function mapEvent(row: any): EventConfig {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    tagline: row.tagline,
+    eventDate: row.event_date,
+    venueName: row.venue_name,
+    venueAddress: row.venue_address,
+    venueMapsUrl: row.venue_maps_url,
+    venueGateCode: row.venue_gate_code,
+    parkSpotNote: row.park_spot_note ?? "",
+    parkSpotMapUrl: row.park_spot_map_url ?? "",
+    bringChecklist: Array.isArray(row.bring_checklist)
+      ? row.bring_checklist.map((x: unknown) => String(x))
+      : [],
+    sharedAlbumUrl: row.shared_album_url ?? "",
+    activeStageKey: row.active_stage_key,
+    checkInOpen: Boolean(row.check_in_open),
+    includeSpicyPrompts: row.include_spicy_prompts !== false,
+    leaderboardVisible: row.leaderboard_visible !== false,
+    awardsVotingOpen: Boolean(row.awards_voting_open),
+    screenDownActive: Boolean(row.screen_down_active),
+    screenDownTitle: row.screen_down_title ?? "",
+    screenDownInstructions: row.screen_down_instructions ?? "",
+    screenDownStartedAt: row.screen_down_started_at ?? null,
+    playlistSubmissionsOpen: Boolean(row.playlist_submissions_open),
+    maxSongsPerGuest: Number(row.max_songs_per_guest ?? 3),
+    spotifyPlaylistUrl: row.spotify_playlist_url ?? "",
+    dressCode:
+      row.dress_code ?? "Earth tones or casual chic — grass & camera friendly",
+    contributionBankName: row.contribution_bank_name ?? "",
+    contributionAccountNumber: row.contribution_account_number ?? "",
+    contributionAccountName: row.contribution_account_name ?? "",
+    contributionAmountNote: row.contribution_amount_note ?? "",
+    createdAt: row.created_at,
+  };
+}
+
+function mapStage(row: any): EventStage {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    stageKey: row.stage_key,
+    title: row.title,
+    subtitle: row.subtitle ?? "",
+    instructions: row.instructions ?? "",
+    scheduledTime: row.scheduled_time ?? "",
+    sortOrder: Number(row.sort_order ?? 0),
+  };
+}
+
+function mapGuest(row: any): GuestRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    displayName: row.display_name,
+    normalizedName: row.normalized_name,
+    inviteCode: row.invite_code,
+    pinHash: row.pin_hash,
+    rsvpStatus: row.rsvp_status,
+    dietaryNote: row.dietary_note ?? "",
+    funFact: row.fun_fact ?? "",
+    contributionStatus: row.contribution_status,
+    contributionAmount: Number(row.contribution_amount ?? 0),
+    contributionNote: row.contribution_note ?? "",
+    checkedInAt: row.checked_in_at ?? null,
+    nickname: row.nickname ?? "",
+    nicknameDraft: row.nickname_draft ?? "",
+    secretMission: row.secret_mission ?? "",
+    secretMissionDraft: row.secret_mission_draft ?? "",
+    missionLocked: Boolean(row.mission_locked),
+    missionCompleted: Boolean(row.mission_completed),
+    sessionVersion: Number(row.session_version ?? 1),
+    createdAt: row.created_at,
+  };
+}
+
+function mapAnnouncement(row: any): Announcement {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    title: row.title,
+    body: row.body,
+    isPinned: Boolean(row.is_pinned),
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  };
+}
+
+function mapTeam(row: any): TeamRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    name: row.name,
+    color: row.color,
+    isRevealed: Boolean(row.is_revealed),
+    sortOrder: Number(row.sort_order ?? 0),
+    createdAt: row.created_at,
+  };
+}
+
+function mapTeamMember(row: any): TeamMemberRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    teamId: row.team_id,
+    guestId: row.guest_id,
+    isLocked: Boolean(row.is_locked),
+  };
+}
+
+function mapPairingRound(row: any): PairingRoundRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    roundNumber: Number(row.round_number),
+    label: row.label,
+    groupSize: Number(row.group_size),
+    isRevealed: Boolean(row.is_revealed),
+    createdAt: row.created_at,
+  };
+}
+
+function mapPairingMember(row: any): PairingMemberRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    roundId: row.round_id,
+    groupIndex: Number(row.group_index),
+    guestId: row.guest_id,
+    isLocked: Boolean(row.is_locked),
+  };
+}
+
+function mapPoolItem(row: any): PoolItem {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    text: row.text,
+    isActive: Boolean(row.is_active),
+    createdAt: row.created_at,
+  };
+}
+
+function mapSurprise(row: any): SurpriseRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    title: row.title,
+    prompt: row.prompt,
+    category: row.category,
+    targetType: row.target_type,
+    targetGuestIds: Array.isArray(row.target_guest_ids)
+      ? row.target_guest_ids
+      : [],
+    status: row.status,
+    scheduledFor: row.scheduled_for ?? null,
+    triggeredAt: row.triggered_at ?? null,
+    endedAt: row.ended_at ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+function mapSong(row: any): SongSubmissionRecord {
+  const spotifyUrl = row.spotify_url ?? "";
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    guestId: row.guest_id,
+    title: row.title,
+    artist: row.artist,
+    normalizedKey: row.normalized_key,
+    spotifyUrl,
+    spotifyTrackId:
+      row.spotify_track_id || parseSpotifyTrackId(spotifyUrl) || "",
+    artworkUrl: row.artwork_url ?? "",
+    category: row.category,
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
+
+function mapSongVote(row: any): SongVoteRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    songId: row.song_id,
+    guestId: row.guest_id,
+    createdAt: row.created_at,
+  };
+}
+
+function mapHistory(row: any): AssignmentHistoryRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    assignmentType: row.assignment_type,
+    snapshot: row.snapshot,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  };
+}
+
+function mapActivityLog(row: any): ActivityLogRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    actorType: row.actor_type,
+    actorName: row.actor_name,
+    action: row.action,
+    metadata: (row.metadata ?? {}) as Record<string, unknown>,
+    createdAt: row.created_at,
+  };
+}
+
+function mapParkQuote(row: any): ParkQuoteRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    quoteText: row.quote_text,
+    saidBy: row.said_by,
+    submittedByGuestId: row.submitted_by_guest_id,
+    isHidden: Boolean(row.is_hidden),
+    createdAt: row.created_at,
+  };
+}
+
+function mapGame(row: any): GameRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    slug: row.slug ?? "",
+    name: row.name,
+    category: row.category,
+    engineType: row.engine_type ?? "offline",
+    vibeTag: row.vibe_tag ?? "fun",
+    description: row.description ?? "",
+    format: row.format ?? "team",
+    phoneInvolvement: row.phone_involvement ?? "low",
+    participantCount: row.participant_count ?? "All guests",
+    durationMinutes: Number(row.duration_minutes ?? 15),
+    instructions: row.instructions ?? "",
+    scoringRules: row.scoring_rules ?? "",
+    requiredMaterials: row.required_materials ?? "",
+    prompts: Array.isArray(row.prompts) ? (row.prompts as GamePrompt[]) : [],
+    createdAt: row.created_at,
+  };
+}
+
+function mapGameSession(row: any): GameSessionRecord {
+  const rs = (row.round_state ?? {}) as Partial<GameRoundState>;
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    gameId: row.game_id,
+    status: row.status,
+    winnerSummary: row.winner_summary ?? "",
+    roundState: {
+      promptIndex: Number(rs.promptIndex ?? 0),
+      customPromptText: rs.customPromptText,
+      customOptionA: rs.customOptionA,
+      customOptionB: rs.customOptionB,
+      spotlightGuestId: rs.spotlightGuestId,
+      whoSaidItAuthorId: rs.whoSaidItAuthorId,
+      whoSaidItQuote: rs.whoSaidItQuote,
+      correctChoice: rs.correctChoice,
+      isRevealed: Boolean(rs.isRevealed),
+      responses: (rs.responses ?? {}) as Record<string, string>,
+      rolesByGuestId: rs.rolesByGuestId,
+    },
+    startedAt: row.started_at ?? null,
+    endedAt: row.ended_at ?? null,
+  };
+}
+
+function mapGameScore(row: any): GameScoreRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    sessionId: row.session_id ?? null,
+    teamId: row.team_id ?? null,
+    guestId: row.guest_id ?? null,
+    points: Number(row.points ?? 0),
+    note: row.note ?? "",
+    createdAt: row.created_at,
+  };
+}
+
+function mapPoll(row: any): PollRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    question: row.question,
+    status: row.status,
+    hideResultsUntilClosed: row.hide_results_until_closed !== false,
+    resultsRevealed: Boolean(row.results_revealed),
+    createdAt: row.created_at,
+  };
+}
+
+function mapPollOption(row: any): PollOptionRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    pollId: row.poll_id,
+    label: row.label,
+    sortOrder: Number(row.sort_order ?? 0),
+  };
+}
+
+function mapPollVote(row: any): PollVoteRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    pollId: row.poll_id,
+    optionId: row.option_id,
+    guestId: row.guest_id,
+    createdAt: row.created_at,
+  };
+}
+
+function mapAward(row: any): AwardRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    title: row.title,
+    description: row.description ?? "",
+    winnerGuestId: row.winner_guest_id ?? null,
+    isRevealed: Boolean(row.is_revealed),
+    sortOrder: Number(row.sort_order ?? 0),
+  };
+}
+
+function mapAwardVote(row: any): AwardVoteRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    awardId: row.award_id,
+    voterGuestId: row.voter_guest_id,
+    nomineeGuestId: row.nominee_guest_id,
+    createdAt: row.created_at,
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export class SupabaseRepository implements EventRepository {
+  readonly mode = "supabase" as const;
+
+  private get db(): SupabaseClient {
+    return getSupabaseAdminClient();
+  }
+
+  private async getPrimaryEvent(): Promise<EventConfig> {
+    const { data, error } = await this.db
+      .from("events")
+      .select("*")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .single();
+    if (error || !data) {
+      throw new Error("No event found in Supabase. Run supabase-schema.sql first.");
+    }
+    return mapEvent(data);
+  }
+
+  private async logActivity(
+    eventId: string,
+    actorType: "admin" | "guest" | "system",
+    actorName: string,
+    action: string,
+    metadata: Record<string, unknown> = {}
+  ): Promise<void> {
+    await this.db.from("activity_logs").insert({
+      event_id: eventId,
+      actor_type: actorType,
+      actor_name: actorName,
+      action,
+      metadata,
+    });
+  }
+
+  private async bumpSyncVersion(eventId: string): Promise<void> {
+    const { data } = await this.db
+      .from("events")
+      .select("sync_version")
+      .eq("id", eventId)
+      .maybeSingle();
+    const next = Number(data?.sync_version ?? 1) + 1;
+    await this.db
+      .from("events")
+      .update({ sync_version: next })
+      .eq("id", eventId);
+  }
+
+  private async loadFullBundle() {
+    const event = await this.getPrimaryEvent();
+    const [
+      stagesRes,
+      guestsRes,
+      annRes,
+      teamsRes,
+      tmRes,
+      roundsRes,
+      pmRes,
+      histRes,
+      mpRes,
+      npRes,
+      surpRes,
+      songsRes,
+      votesRes,
+      quotesRes,
+      gamesRes,
+      sessionsRes,
+      scoresRes,
+      pollsRes,
+      pollOptsRes,
+      pollVotesRes,
+      awardsRes,
+      awardVotesRes,
+      logsRes,
+    ] = await Promise.all([
+      this.db.from("event_stages").select("*").eq("event_id", event.id),
+      this.db.from("event_guests").select("*").eq("event_id", event.id),
+      this.db.from("announcements").select("*").eq("event_id", event.id),
+      this.db.from("teams").select("*").eq("event_id", event.id),
+      this.db.from("team_members").select("*").eq("event_id", event.id),
+      this.db.from("pairing_rounds").select("*").eq("event_id", event.id),
+      this.db.from("pairing_members").select("*").eq("event_id", event.id),
+      this.db
+        .from("assignment_history")
+        .select("*")
+        .eq("event_id", event.id)
+        .order("created_at", { ascending: false })
+        .limit(30),
+      this.db.from("mission_pool").select("*").eq("event_id", event.id),
+      this.db.from("nickname_pool").select("*").eq("event_id", event.id),
+      this.db.from("surprises").select("*").eq("event_id", event.id),
+      this.db.from("song_submissions").select("*").eq("event_id", event.id),
+      this.db.from("song_votes").select("*").eq("event_id", event.id),
+      this.db.from("park_quotes").select("*").eq("event_id", event.id),
+      this.db.from("games").select("*").eq("event_id", event.id),
+      this.db.from("game_sessions").select("*").eq("event_id", event.id),
+      this.db.from("game_scores").select("*").eq("event_id", event.id),
+      this.db.from("polls").select("*").eq("event_id", event.id),
+      this.db.from("poll_options").select("*").eq("event_id", event.id),
+      this.db.from("votes").select("*").eq("event_id", event.id),
+      this.db.from("awards").select("*").eq("event_id", event.id),
+      this.db.from("award_votes").select("*").eq("event_id", event.id),
+      this.db
+        .from("activity_logs")
+        .select("*")
+        .eq("event_id", event.id)
+        .order("created_at", { ascending: false })
+        .limit(50),
+    ]);
+
+    // Auto-seed default 10-game library & 7 awards if empty in live Supabase
+    let games = (gamesRes.data ?? []).map(mapGame);
+    if (games.length === 0) {
+      const { data: seededGames } = await this.db
+        .from("games")
+        .insert(
+          CURATED_GAMES_LIBRARY.map((g) => ({
+            event_id: event.id,
+            slug: g.slug,
+            name: g.name,
+            category: g.category,
+            engine_type: g.engineType,
+            vibe_tag: g.vibeTag,
+            description: g.description,
+            format: g.format,
+            phone_involvement: g.phoneInvolvement,
+            participant_count: g.participantCount,
+            duration_minutes: g.durationMinutes,
+            instructions: g.instructions,
+            scoring_rules: g.scoringRules,
+            required_materials: g.requiredMaterials,
+            prompts: g.prompts,
+          }))
+        )
+        .select("*");
+      games = (seededGames ?? []).map(mapGame);
+    } else {
+      const existingSlugs = new Set(games.map((g) => g.slug));
+      const missingGames = CURATED_GAMES_LIBRARY.filter(
+        (g) => !existingSlugs.has(g.slug)
+      );
+      if (missingGames.length > 0) {
+        const { data: addedGames } = await this.db
+          .from("games")
+          .insert(
+            missingGames.map((g) => ({
+              event_id: event.id,
+              slug: g.slug,
+              name: g.name,
+              category: g.category,
+              engine_type: g.engineType,
+              vibe_tag: g.vibeTag,
+              description: g.description,
+              format: g.format,
+              phone_involvement: g.phoneInvolvement,
+              participant_count: g.participantCount,
+              duration_minutes: g.durationMinutes,
+              instructions: g.instructions,
+              scoring_rules: g.scoringRules,
+              required_materials: g.requiredMaterials,
+              prompts: g.prompts,
+            }))
+          )
+          .select("*");
+        games = [...games, ...(addedGames ?? []).map(mapGame)];
+      }
+    }
+
+    let awards = (awardsRes.data ?? []).map(mapAward);
+    if (awards.length === 0) {
+      const { data: seededAwards } = await this.db
+        .from("awards")
+        .insert(
+          DEFAULT_AWARDS_LIBRARY.map((a) => ({
+            event_id: event.id,
+            title: a.title,
+            description: a.description,
+            sort_order: a.sortOrder,
+          }))
+        )
+        .select("*");
+      awards = (seededAwards ?? []).map(mapAward);
+    }
+
+    const stages = (stagesRes.data ?? []).map(mapStage);
+    const guests = (guestsRes.data ?? []).map(mapGuest);
+    const announcements = (annRes.data ?? []).map(mapAnnouncement);
+    const teamsRaw = (teamsRes.data ?? []).map(mapTeam);
+    const teamMembersRaw = (tmRes.data ?? []).map(mapTeamMember);
+    const roundsRaw = (roundsRes.data ?? []).map(mapPairingRound);
+    const pairingMembersRaw = (pmRes.data ?? []).map(mapPairingMember);
+    const assignmentHistory = (histRes.data ?? []).map(mapHistory);
+    const missionPool = (mpRes.data ?? []).map(mapPoolItem);
+    const nicknamePool = (npRes.data ?? []).map(mapPoolItem);
+    const surprises = (surpRes.data ?? []).map(mapSurprise);
+    const songs = (songsRes.data ?? []).map(mapSong);
+    const songVotes = (votesRes.data ?? []).map(mapSongVote);
+    const parkQuotes = (quotesRes.data ?? []).map(mapParkQuote);
+    const gameSessions = (sessionsRes.data ?? []).map(mapGameSession);
+    const gameScores = (scoresRes.data ?? []).map(mapGameScore);
+    const polls = (pollsRes.data ?? []).map(mapPoll);
+    const pollOptions = (pollOptsRes.data ?? []).map(mapPollOption);
+    const pollVotes = (pollVotesRes.data ?? []).map(mapPollVote);
+    const awardVotes = (awardVotesRes.data ?? []).map(mapAwardVote);
+    const activityLogs = (logsRes.data ?? []).map(mapActivityLog);
+
+    const guestsById = new Map(guests.map((g) => [g.id, g]));
+
+    const teams: TeamWithMembersDTO[] = [...teamsRaw]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((team) => ({
+        id: team.id,
+        name: team.name,
+        color: team.color,
+        isRevealed: team.isRevealed,
+        sortOrder: team.sortOrder,
+        members: teamMembersRaw
+          .filter((m) => m.teamId === team.id)
+          .map((m) => {
+            const g = guestsById.get(m.guestId);
+            return {
+              guestId: m.guestId,
+              displayName: g?.displayName ?? "Guest",
+              nickname: g?.nickname ?? "",
+              isLocked: m.isLocked,
+            };
+          }),
+      }));
+
+    const pairingRounds: PairingRoundDTO[] = [...roundsRaw]
+      .sort((a, b) => b.roundNumber - a.roundNumber)
+      .map((round) => {
+        const members = pairingMembersRaw.filter((m) => m.roundId === round.id);
+        const groupMap = new Map<
+          number,
+          Array<{
+            guestId: string;
+            displayName: string;
+            nickname: string;
+            isLocked: boolean;
+          }>
+        >();
+        for (const m of members) {
+          const g = guestsById.get(m.guestId);
+          const list = groupMap.get(m.groupIndex) ?? [];
+          list.push({
+            guestId: m.guestId,
+            displayName: g?.displayName ?? "Guest",
+            nickname: g?.nickname ?? "",
+            isLocked: m.isLocked,
+          });
+          groupMap.set(m.groupIndex, list);
+        }
+        return {
+          id: round.id,
+          roundNumber: round.roundNumber,
+          label: round.label,
+          groupSize: round.groupSize,
+          isRevealed: round.isRevealed,
+          createdAt: round.createdAt,
+          groups: [...groupMap.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([groupIndex, gMembers]) => ({
+              groupIndex,
+              members: gMembers,
+            })),
+        };
+      });
+
+    return {
+      event,
+      stages,
+      guests,
+      announcements,
+      teams,
+      teamMembersRaw,
+      pairingRounds,
+      pairingMembersRaw,
+      assignmentHistory,
+      missionPool,
+      nicknamePool,
+      surprises,
+      songs,
+      songVotes,
+      parkQuotes,
+      games,
+      gameSessions,
+      gameScores,
+      polls,
+      pollOptions,
+      pollVotes,
+      awards,
+      awardVotes,
+      activityLogs,
+    };
+  }
+
+  async getPublicOverview(): Promise<PublicEventOverviewDTO> {
+    const event = await this.getPrimaryEvent();
+    const [stagesRes, guestsRes] = await Promise.all([
+      this.db.from("event_stages").select("*").eq("event_id", event.id),
+      this.db.from("event_guests").select("*").eq("event_id", event.id),
+    ]);
+    return sanitizePublicOverview(
+      "supabase",
+      event,
+      (stagesRes.data ?? []).map(mapStage),
+      (guestsRes.data ?? []).map(mapGuest)
+    );
+  }
+
+  async authenticateGuestByInviteCode(
+    inviteCode: string
+  ): Promise<{ guest: GuestRecord; event: EventConfig } | null> {
+    const event = await this.getPrimaryEvent();
+    const { data } = await this.db
+      .from("event_guests")
+      .select("*")
+      .eq("event_id", event.id)
+      .ilike("invite_code", inviteCode.trim())
+      .maybeSingle();
+    if (!data) return null;
+    return { guest: mapGuest(data), event };
+  }
+
+  async authenticateGuestByPin(
+    guestId: string,
+    pinCode: string
+  ): Promise<{ guest: GuestRecord; event: EventConfig } | null> {
+    const event = await this.getPrimaryEvent();
+    const { data } = await this.db
+      .from("event_guests")
+      .select("*")
+      .eq("event_id", event.id)
+      .eq("id", guestId)
+      .maybeSingle();
+    if (!data) return null;
+    const guest = mapGuest(data);
+    if (!verifyPin(pinCode.trim(), guest.pinHash)) return null;
+    return { guest, event };
+  }
+
+  async getGuestById(guestId: string): Promise<GuestRecord | null> {
+    const { data } = await this.db
+      .from("event_guests")
+      .select("*")
+      .eq("id", guestId)
+      .maybeSingle();
+    return data ? mapGuest(data) : null;
+  }
+
+  async getGuestDashboard(guestId: string): Promise<GuestDashboardDTO | null> {
+    const bundle = await this.loadFullBundle();
+    const guest = bundle.guests.find((g) => g.id === guestId);
+    if (!guest) return null;
+
+    return sanitizeGuestDashboard({
+      mode: "supabase",
+      event: bundle.event,
+      stages: bundle.stages,
+      currentGuest: guest,
+      allGuests: bundle.guests,
+      announcements: bundle.announcements,
+      teams: bundle.teams,
+      pairingRounds: bundle.pairingRounds,
+      surprises: bundle.surprises,
+      songs: bundle.songs,
+      songVotes: bundle.songVotes,
+      parkQuotes: bundle.parkQuotes,
+      games: bundle.games,
+      gameSessions: bundle.gameSessions,
+      gameScores: bundle.gameScores,
+      polls: bundle.polls,
+      pollOptions: bundle.pollOptions,
+      pollVotes: bundle.pollVotes,
+      awards: bundle.awards,
+      awardVotes: bundle.awardVotes,
+    });
+  }
+
+  async updateGuestRsvp(
+    guestId: string,
+    rsvpStatus: RsvpStatus,
+    funFact?: string
+  ): Promise<void> {
+    const guest = await this.getGuestById(guestId);
+    if (!guest) throw new Error("Guest not found");
+    const updatePayload: Record<string, unknown> = {
+      rsvp_status: rsvpStatus,
+    };
+    if (funFact !== undefined) {
+      updatePayload.fun_fact = funFact.trim().slice(0, 280);
+    }
+    await this.db
+      .from("event_guests")
+      .update(updatePayload)
+      .eq("id", guestId);
+    await this.logActivity(guest.eventId, "guest", guest.displayName, "rsvp_updated", {
+      rsvpStatus,
+    });
+  }
+
+  async checkinGuestAtVenue(
+    guestId: string,
+    gateCode: string
+  ): Promise<
+    { ok: true; guest: GuestRecord } | { ok: false; error: string; status: number }
+  > {
+    const event = await this.getPrimaryEvent();
+    const guest = await this.getGuestById(guestId);
+    if (!guest) {
+      return { ok: false, error: "Guest record not found.", status: 404 };
+    }
+    if (
+      gateCode.trim().toUpperCase() !== event.venueGateCode.trim().toUpperCase()
+    ) {
+      return {
+        ok: false,
+        error:
+          "Invalid venue gate QR code. Scan the physical QR code at Ndubuisi Kanu Park.",
+        status: 403,
+      };
+    }
+    if (!event.checkInOpen && event.activeStageKey === "before_arrival") {
+      return {
+        ok: false,
+        error: "Park check-in has not been opened by the organiser yet.",
+        status: 403,
+      };
+    }
+
+    if (!guest.checkedInAt) {
+      const [allGuestsRes, mpRes, npRes] = await Promise.all([
+        this.db.from("event_guests").select("*").eq("event_id", event.id),
+        this.db
+          .from("mission_pool")
+          .select("*")
+          .eq("event_id", event.id)
+          .eq("is_active", true),
+        this.db
+          .from("nickname_pool")
+          .select("*")
+          .eq("event_id", event.id)
+          .eq("is_active", true),
+      ]);
+      const allGuests = (allGuestsRes.data ?? []).map(mapGuest);
+      const usedNicks = new Set(allGuests.map((g) => g.nickname).filter(Boolean));
+      const usedMissions = new Set(
+        allGuests.map((g) => g.secretMission).filter(Boolean)
+      );
+
+      const nickname =
+        guest.nickname ||
+        guest.nicknameDraft ||
+        (npRes.data ?? []).find((p) => !usedNicks.has(p.text))?.text ||
+        "Flux Baby VIP";
+      const secretMission =
+        guest.secretMission ||
+        guest.secretMissionDraft ||
+        (mpRes.data ?? []).find((p) => !usedMissions.has(p.text))?.text ||
+        "Introduce yourself to someone new today.";
+
+      const checkedInAt = new Date().toISOString();
+      const nextRsvp =
+        guest.rsvpStatus === "pending" || guest.rsvpStatus === "maybe"
+          ? "going"
+          : guest.rsvpStatus;
+
+      const { data: updated } = await this.db
+        .from("event_guests")
+        .update({
+          checked_in_at: checkedInAt,
+          rsvp_status: nextRsvp,
+          nickname,
+          nickname_draft: nickname,
+          secret_mission: secretMission,
+          secret_mission_draft: secretMission,
+        })
+        .eq("id", guestId)
+        .select("*")
+        .single();
+
+      await this.logActivity(
+        event.id,
+        "guest",
+        guest.displayName,
+        "checked_in_at_park"
+      );
+      return { ok: true, guest: updated ? mapGuest(updated) : guest };
+    }
+
+    return { ok: true, guest };
+  }
+
+  async toggleGuestMission(guestId: string): Promise<boolean> {
+    const guest = await this.getGuestById(guestId);
+    if (!guest || !guest.checkedInAt) {
+      throw new Error("Check in at the park first.");
+    }
+    const next = !guest.missionCompleted;
+    await this.db
+      .from("event_guests")
+      .update({ mission_completed: next })
+      .eq("id", guestId);
+    await this.logActivity(guest.eventId, "guest", guest.displayName, "mission_toggled", {
+      completed: next,
+    });
+    return next;
+  }
+
+  async submitSong(
+    guestId: string,
+    input: {
+      title: string;
+      artist: string;
+      spotifyUrl: string;
+      spotifyTrackId?: string;
+      artworkUrl?: string;
+      category: SongCategory;
+    }
+  ): Promise<{ ok: true; id: string } | { ok: false; error: string; status: number }> {
+    const event = await this.getPrimaryEvent();
+    const guest = await this.getGuestById(guestId);
+    if (!guest) return { ok: false, error: "Guest not found.", status: 404 };
+    if (!event.playlistSubmissionsOpen) {
+      return {
+        ok: false,
+        error: "Playlist submissions are currently closed.",
+        status: 403,
+      };
+    }
+
+    const { data: mySongs } = await this.db
+      .from("song_submissions")
+      .select("id, status")
+      .eq("event_id", event.id)
+      .eq("guest_id", guestId)
+      .neq("status", "rejected");
+
+    if ((mySongs ?? []).length >= event.maxSongsPerGuest) {
+      return {
+        ok: false,
+        error: `Song limit reached (${event.maxSongsPerGuest} secret drops per guest).`,
+        status: 400,
+      };
+    }
+
+    const normalizedKey = normalizeSongKey(input.artist, input.title);
+    const derivedTrackId =
+      input.spotifyTrackId?.trim() ||
+      parseSpotifyTrackId(input.spotifyUrl) ||
+      "";
+    const { data: dupByKey } = await this.db
+      .from("song_submissions")
+      .select("id")
+      .eq("event_id", event.id)
+      .eq("normalized_key", normalizedKey)
+      .neq("status", "rejected")
+      .maybeSingle();
+
+    const dupByTrack = derivedTrackId
+      ? (
+          await this.db
+            .from("song_submissions")
+            .select("id")
+            .eq("event_id", event.id)
+            .eq("spotify_track_id", derivedTrackId)
+            .neq("status", "rejected")
+            .maybeSingle()
+        ).data
+      : null;
+
+    if (dupByKey || dupByTrack) {
+      return {
+        ok: false,
+        error: "That track is already in the playlist or pending review.",
+        status: 409,
+      };
+    }
+
+    const { data: inserted, error } = await this.db
+      .from("song_submissions")
+      .insert({
+        event_id: event.id,
+        guest_id: guestId,
+        title: input.title.trim(),
+        artist: input.artist.trim(),
+        normalized_key: normalizedKey,
+        spotify_url: input.spotifyUrl.trim(),
+        spotify_track_id: derivedTrackId,
+        artwork_url: (input.artworkUrl ?? "").trim(),
+        category: input.category,
+        status: "pending",
+      })
+      .select("id")
+      .single();
+
+    if (error || !inserted) {
+      return { ok: false, error: "Unable to submit song.", status: 400 };
+    }
+
+    await this.logActivity(event.id, "guest", guest.displayName, "song_submitted", {
+      title: input.title.trim(),
+      artist: input.artist.trim(),
+    });
+    return { ok: true, id: inserted.id };
+  }
+
+  async getAdminDashboard(admin: {
+    email: string;
+    displayName: string;
+  }): Promise<AdminDashboardDTO> {
+    const bundle = await this.loadFullBundle();
+    const guestsById = new Map(bundle.guests.map((g) => [g.id, g]));
+
+    return {
+      mode: "supabase",
+      admin,
+      event: bundle.event,
+      stages: [...bundle.stages].sort((a, b) => a.sortOrder - b.sortOrder),
+      guests: bundle.guests
+        .slice()
+        .sort((a, b) => a.displayName.localeCompare(b.displayName))
+        .map((g) => toGuestAdminDTO(g, bundle.guests)),
+      announcements: [...bundle.announcements].sort(
+        (a, b) =>
+          Number(b.isPinned) - Number(a.isPinned) ||
+          b.createdAt.localeCompare(a.createdAt)
+      ),
+      teams: bundle.teams,
+      pairingRounds: bundle.pairingRounds,
+      assignmentHistory: bundle.assignmentHistory,
+      missionPool: bundle.missionPool,
+      nicknamePool: bundle.nicknamePool,
+      surprises: [...bundle.surprises].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt)
+      ),
+      songs: buildSongAdminDTOs(bundle.songs, guestsById).sort(
+        (a, b) => b.createdAt.localeCompare(a.createdAt)
+      ),
+      parkQuotes: buildParkQuoteAdminDTOs(bundle.parkQuotes, guestsById),
+      games: bundle.games,
+      gameSessions: [...bundle.gameSessions].sort((a, b) =>
+        (b.startedAt ?? "").localeCompare(a.startedAt ?? "")
+      ),
+      scores: buildGameScoreAdminDTOs(
+        bundle.gameScores,
+        bundle.teams,
+        guestsById
+      ),
+      leaderboard: buildLeaderboardDTO(
+        bundle.teams,
+        bundle.guests,
+        bundle.gameScores,
+        true,
+        bundle.event.activeStageKey
+      ),
+      polls: buildPollAdminDTOs(
+        bundle.polls,
+        bundle.pollOptions,
+        bundle.pollVotes
+      ),
+      awards: buildAwardAdminDTOs(bundle.awards, bundle.awardVotes, guestsById),
+      activityLogs: bundle.activityLogs,
+      syncedAt: new Date().toISOString(),
+    };
+  }
+
+  async updateEvent(
+    adminName: string,
+    patch: EventUpdatePatch
+  ): Promise<EventConfig> {
+    const event = await this.getPrimaryEvent();
+    const updates: Record<string, unknown> = {};
+
+    if (patch.activeStageKey !== undefined) {
+      updates.active_stage_key = patch.activeStageKey;
+      if (patch.activeStageKey === "check_in" && patch.checkInOpen === undefined) {
+        updates.check_in_open = true;
+      }
+      await this.logActivity(event.id, "admin", adminName, "stage_changed", {
+        stage: patch.activeStageKey,
+      });
+    }
+    if (patch.checkInOpen !== undefined) updates.check_in_open = patch.checkInOpen;
+    if (patch.screenDownActive !== undefined) {
+      updates.screen_down_active = patch.screenDownActive;
+      updates.screen_down_started_at = patch.screenDownActive
+        ? new Date().toISOString()
+        : null;
+      await this.logActivity(
+        event.id,
+        "admin",
+        adminName,
+        patch.screenDownActive ? "screen_down_started" : "screen_down_ended"
+      );
+    }
+    if (patch.screenDownTitle !== undefined)
+      updates.screen_down_title = patch.screenDownTitle.trim();
+    if (patch.screenDownInstructions !== undefined)
+      updates.screen_down_instructions = patch.screenDownInstructions.trim();
+    if (patch.playlistSubmissionsOpen !== undefined)
+      updates.playlist_submissions_open = patch.playlistSubmissionsOpen;
+    if (patch.maxSongsPerGuest !== undefined)
+      updates.max_songs_per_guest = Math.max(1, Math.min(25, patch.maxSongsPerGuest));
+    if (patch.spotifyPlaylistUrl !== undefined)
+      updates.spotify_playlist_url = patch.spotifyPlaylistUrl.trim();
+    if (patch.dressCode !== undefined)
+      updates.dress_code = patch.dressCode.trim().slice(0, 200);
+    if (patch.contributionBankName !== undefined)
+      updates.contribution_bank_name = patch.contributionBankName
+        .trim()
+        .slice(0, 80);
+    if (patch.contributionAccountNumber !== undefined)
+      updates.contribution_account_number = patch.contributionAccountNumber
+        .trim()
+        .slice(0, 30);
+    if (patch.contributionAccountName !== undefined)
+      updates.contribution_account_name = patch.contributionAccountName
+        .trim()
+        .slice(0, 100);
+    if (patch.contributionAmountNote !== undefined)
+      updates.contribution_amount_note = patch.contributionAmountNote
+        .trim()
+        .slice(0, 160);
+    if (patch.parkSpotNote !== undefined)
+      updates.park_spot_note = patch.parkSpotNote.trim().slice(0, 300);
+    if (patch.parkSpotMapUrl !== undefined)
+      updates.park_spot_map_url = patch.parkSpotMapUrl.trim().slice(0, 300);
+    if (patch.bringChecklist !== undefined)
+      updates.bring_checklist = patch.bringChecklist
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .slice(0, 12);
+    if (patch.sharedAlbumUrl !== undefined)
+      updates.shared_album_url = patch.sharedAlbumUrl.trim().slice(0, 300);
+    if (patch.includeSpicyPrompts !== undefined)
+      updates.include_spicy_prompts = patch.includeSpicyPrompts;
+    if (patch.leaderboardVisible !== undefined)
+      updates.leaderboard_visible = patch.leaderboardVisible;
+    if (patch.awardsVotingOpen !== undefined) {
+      updates.awards_voting_open = patch.awardsVotingOpen;
+      await this.logActivity(
+        event.id,
+        "admin",
+        adminName,
+        patch.awardsVotingOpen ? "awards_voting_opened" : "awards_voting_closed"
+      );
+    }
+    if (patch.regenerateGateCode) {
+      updates.venue_gate_code = generateGateCode();
+      await this.logActivity(
+        event.id,
+        "admin",
+        adminName,
+        "venue_gate_code_regenerated"
+      );
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await this.db.from("events").update(updates).eq("id", event.id);
+    }
+
+    if (patch.stageUpdate) {
+      const stageUpdates: Record<string, unknown> = {};
+      if (patch.stageUpdate.title !== undefined)
+        stageUpdates.title = patch.stageUpdate.title.trim();
+      if (patch.stageUpdate.subtitle !== undefined)
+        stageUpdates.subtitle = patch.stageUpdate.subtitle.trim();
+      if (patch.stageUpdate.instructions !== undefined)
+        stageUpdates.instructions = patch.stageUpdate.instructions.trim();
+      if (patch.stageUpdate.scheduledTime !== undefined)
+        stageUpdates.scheduled_time = patch.stageUpdate.scheduledTime.trim();
+
+      if (Object.keys(stageUpdates).length > 0) {
+        await this.db
+          .from("event_stages")
+          .update(stageUpdates)
+          .eq("event_id", event.id)
+          .eq("stage_key", patch.stageUpdate.stageKey);
+      }
+    }
+
+    return this.getPrimaryEvent();
+  }
+
+  async createAnnouncement(
+    adminName: string,
+    input: { title: string; body: string; isPinned: boolean }
+  ): Promise<Announcement> {
+    const event = await this.getPrimaryEvent();
+    const { data, error } = await this.db
+      .from("announcements")
+      .insert({
+        event_id: event.id,
+        title: input.title.trim(),
+        body: input.body.trim(),
+        is_pinned: input.isPinned,
+        created_by: adminName,
+      })
+      .select("*")
+      .single();
+    if (error || !data) throw new Error("Failed to create announcement");
+    await this.logActivity(event.id, "admin", adminName, "announcement_posted", {
+      title: input.title.trim(),
+    });
+    return mapAnnouncement(data);
+  }
+
+  async togglePinAnnouncement(adminName: string, id: string): Promise<void> {
+    const { data } = await this.db
+      .from("announcements")
+      .select("event_id, is_pinned")
+      .eq("id", id)
+      .single();
+    if (!data) throw new Error("Announcement not found");
+    await this.db
+      .from("announcements")
+      .update({ is_pinned: !data.is_pinned })
+      .eq("id", id);
+    await this.logActivity(
+      data.event_id,
+      "admin",
+      adminName,
+      "announcement_pin_toggled",
+      { id }
+    );
+  }
+
+  async deleteAnnouncement(adminName: string, id: string): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("announcements").delete().eq("id", id);
+    await this.logActivity(event.id, "admin", adminName, "announcement_deleted", {
+      id,
+    });
+  }
+
+  async createGuest(
+    adminName: string,
+    input: CreateGuestInput
+  ): Promise<{ guest: GuestAdminDTO; oneTimePin: string }> {
+    const event = await this.getPrimaryEvent();
+    const { data: existingRows } = await this.db
+      .from("event_guests")
+      .select("*")
+      .eq("event_id", event.id);
+    const allGuests = (existingRows ?? []).map(mapGuest);
+    const existingCodes = new Set(allGuests.map((g) => g.inviteCode));
+    const oneTimePin = generatePin();
+    const inviteCode = generateInviteCode(input.displayName, existingCodes);
+
+    const { data: inserted, error } = await this.db
+      .from("event_guests")
+      .insert({
+        event_id: event.id,
+        display_name: input.displayName.trim(),
+        normalized_name: normalizeGuestName(input.displayName),
+        invite_code: inviteCode,
+        pin_hash: hashPin(oneTimePin),
+        rsvp_status: input.rsvpStatus ?? "pending",
+        dietary_note: (input.dietaryNote ?? "").trim(),
+        contribution_status: input.contributionStatus ?? "unpaid",
+        contribution_amount: input.contributionAmount ?? 0,
+        contribution_note: (input.contributionNote ?? "").trim(),
+      })
+      .select("*")
+      .single();
+
+    if (error || !inserted) throw new Error("Failed to add guest");
+    const created = mapGuest(inserted);
+    await this.logActivity(event.id, "admin", adminName, "guest_added", {
+      name: created.displayName,
+    });
+    return {
+      guest: toGuestAdminDTO(created, [...allGuests, created]),
+      oneTimePin,
+    };
+  }
+
+  async updateGuestAdmin(
+    adminName: string,
+    guestId: string,
+    input: UpdateGuestAdminInput
+  ): Promise<{ guest: GuestAdminDTO; oneTimePin?: string }> {
+    const existing = await this.getGuestById(guestId);
+    if (!existing) throw new Error("Guest not found");
+
+    const updates: Record<string, unknown> = {};
+    let oneTimePin: string | undefined;
+
+    if (input.displayName !== undefined) {
+      updates.display_name = input.displayName.trim();
+      updates.normalized_name = normalizeGuestName(input.displayName);
+    }
+    if (input.rsvpStatus !== undefined) updates.rsvp_status = input.rsvpStatus;
+    if (input.dietaryNote !== undefined)
+      updates.dietary_note = input.dietaryNote.trim();
+    if (input.contributionStatus !== undefined)
+      updates.contribution_status = input.contributionStatus;
+    if (input.contributionAmount !== undefined)
+      updates.contribution_amount = Math.max(0, input.contributionAmount);
+    if (input.contributionNote !== undefined)
+      updates.contribution_note = input.contributionNote.trim();
+    if (input.nicknameDraft !== undefined)
+      updates.nickname_draft = input.nicknameDraft.trim();
+    if (input.nickname !== undefined) {
+      updates.nickname = input.nickname.trim();
+      updates.nickname_draft = input.nickname.trim();
+    }
+    if (input.secretMissionDraft !== undefined)
+      updates.secret_mission_draft = input.secretMissionDraft.trim();
+    if (input.secretMission !== undefined) {
+      updates.secret_mission = input.secretMission.trim();
+      updates.secret_mission_draft = input.secretMission.trim();
+    }
+    if (input.missionLocked !== undefined)
+      updates.mission_locked = input.missionLocked;
+    if (input.checkedIn !== undefined) {
+      if (input.checkedIn && !existing.checkedInAt) {
+        updates.checked_in_at = new Date().toISOString();
+        if (!existing.nickname)
+          updates.nickname = existing.nicknameDraft || "Flux Baby";
+        if (!existing.secretMission)
+          updates.secret_mission =
+            existing.secretMissionDraft ||
+            "Spark a conversation with someone new.";
+      } else if (!input.checkedIn) {
+        updates.checked_in_at = null;
+      }
+    }
+    if (input.regeneratePin) {
+      oneTimePin = generatePin();
+      updates.pin_hash = hashPin(oneTimePin);
+      updates.session_version = existing.sessionVersion + 1;
+    }
+
+    const { data: updated } = await this.db
+      .from("event_guests")
+      .update(updates)
+      .eq("id", guestId)
+      .select("*")
+      .single();
+
+    const { data: allRows } = await this.db
+      .from("event_guests")
+      .select("*")
+      .eq("event_id", existing.eventId);
+
+    await this.logActivity(
+      existing.eventId,
+      "admin",
+      adminName,
+      "guest_updated",
+      { name: updated?.display_name ?? existing.displayName }
+    );
+    return {
+      guest: toGuestAdminDTO(
+        mapGuest(updated),
+        (allRows ?? []).map(mapGuest)
+      ),
+      oneTimePin,
+    };
+  }
+
+  async deleteGuest(adminName: string, guestId: string): Promise<void> {
+    const guest = await this.getGuestById(guestId);
+    if (!guest) return;
+    await this.db.from("event_guests").delete().eq("id", guestId);
+    await this.logActivity(guest.eventId, "admin", adminName, "guest_deleted", {
+      name: guest.displayName,
+    });
+  }
+
+  async mergeGuests(
+    adminName: string,
+    sourceGuestId: string,
+    targetGuestId: string
+  ): Promise<GuestAdminDTO> {
+    if (sourceGuestId === targetGuestId) {
+      throw new Error("Cannot merge a guest with themselves.");
+    }
+    const source = await this.getGuestById(sourceGuestId);
+    const target = await this.getGuestById(targetGuestId);
+    if (!source || !target) throw new Error("Guest not found.");
+
+    const rsvpRank: Record<RsvpStatus, number> = {
+      going: 4,
+      maybe: 3,
+      pending: 2,
+      not_going: 1,
+    };
+    const nextRsvp =
+      rsvpRank[source.rsvpStatus] > rsvpRank[target.rsvpStatus]
+        ? source.rsvpStatus
+        : target.rsvpStatus;
+    const contribRank = { paid: 3, partial: 2, unpaid: 1 };
+    const nextContribStatus =
+      contribRank[source.contributionStatus] >
+      contribRank[target.contributionStatus]
+        ? source.contributionStatus
+        : target.contributionStatus;
+
+    const checkedInAt =
+      source.checkedInAt &&
+      (!target.checkedInAt || source.checkedInAt < target.checkedInAt)
+        ? source.checkedInAt
+        : target.checkedInAt;
+
+    await this.db
+      .from("song_submissions")
+      .update({ guest_id: targetGuestId })
+      .eq("guest_id", sourceGuestId);
+
+    await this.db
+      .from("park_quotes")
+      .update({ submitted_by_guest_id: targetGuestId })
+      .eq("submitted_by_guest_id", sourceGuestId);
+
+    const [{ data: srcVotes }, { data: tgtVotes }] = await Promise.all([
+      this.db.from("song_votes").select("*").eq("guest_id", sourceGuestId),
+      this.db.from("song_votes").select("*").eq("guest_id", targetGuestId),
+    ]);
+    const tgtSongIds = new Set((tgtVotes ?? []).map((v) => v.song_id));
+    for (const v of srcVotes ?? []) {
+      if (!tgtSongIds.has(v.song_id)) {
+        await this.db
+          .from("song_votes")
+          .update({ guest_id: targetGuestId })
+          .eq("id", v.id);
+      }
+    }
+
+    const { data: tgtTeam } = await this.db
+      .from("team_members")
+      .select("id")
+      .eq("guest_id", targetGuestId)
+      .maybeSingle();
+    if (!tgtTeam) {
+      await this.db
+        .from("team_members")
+        .update({ guest_id: targetGuestId })
+        .eq("guest_id", sourceGuestId);
+    }
+
+    const { data: updatedTarget } = await this.db
+      .from("event_guests")
+      .update({
+        rsvp_status: nextRsvp,
+        dietary_note: target.dietaryNote || source.dietaryNote,
+        fun_fact: target.funFact || source.funFact,
+        checked_in_at: checkedInAt,
+        contribution_status: nextContribStatus,
+        contribution_amount: Math.max(
+          target.contributionAmount,
+          source.contributionAmount
+        ),
+        contribution_note: target.contributionNote || source.contributionNote,
+        session_version: target.sessionVersion + 1,
+      })
+      .eq("id", targetGuestId)
+      .select("*")
+      .single();
+
+    await this.db.from("event_guests").delete().eq("id", sourceGuestId);
+    await this.logActivity(target.eventId, "admin", adminName, "guests_merged", {
+      removedName: source.displayName,
+      keptName: target.displayName,
+    });
+
+    const { data: allRows } = await this.db
+      .from("event_guests")
+      .select("*")
+      .eq("event_id", target.eventId);
+    return toGuestAdminDTO(
+      mapGuest(updatedTarget),
+      (allRows ?? []).map(mapGuest)
+    );
+  }
+
+  async mutateTeams(adminName: string, input: TeamActionInput): Promise<void> {
+    const bundle = await this.loadFullBundle();
+    const eventId = bundle.event.id;
+
+    if (input.action === "generate_draft") {
+      const count = Math.max(2, Math.min(4, input.teamCount));
+      const generated = generateBalancedTeams(
+        bundle.guests,
+        count,
+        new Map(),
+        bundle.teams.map((t) => t.name),
+        bundle.teams.map((t) => t.color)
+      );
+
+      await this.db.from("teams").delete().eq("event_id", eventId);
+      const { data: insertedTeams } = await this.db
+        .from("teams")
+        .insert(
+          generated.map((g, idx) => ({
+            event_id: eventId,
+            name: g.teamName,
+            color: g.color,
+            is_revealed: false,
+            sort_order: idx,
+          }))
+        )
+        .select("*")
+        .order("sort_order", { ascending: true });
+
+      const memberInserts = (insertedTeams ?? []).flatMap((t, idx) =>
+        generated[idx].members.map((m) => ({
+          event_id: eventId,
+          team_id: t.id,
+          guest_id: m.guestId,
+          is_locked: m.isLocked,
+        }))
+      );
+      if (memberInserts.length > 0) {
+        await this.db.from("team_members").insert(memberInserts);
+      }
+      await this.logActivity(eventId, "admin", adminName, "teams_draft_generated", {
+        teamCount: count,
+      });
+    } else if (input.action === "reroll_unlocked") {
+      if (bundle.teams.length === 0) throw new Error("Generate draft teams first.");
+      const teamIndexById = new Map(bundle.teams.map((t, idx) => [t.id, idx]));
+      const lockedMap = new Map<string, number>();
+      for (const m of bundle.teamMembersRaw) {
+        if (m.isLocked && teamIndexById.has(m.teamId)) {
+          lockedMap.set(m.guestId, teamIndexById.get(m.teamId)!);
+        }
+      }
+      const generated = generateBalancedTeams(
+        bundle.guests,
+        bundle.teams.length,
+        lockedMap,
+        bundle.teams.map((t) => t.name),
+        bundle.teams.map((t) => t.color)
+      );
+      await this.db.from("team_members").delete().eq("event_id", eventId);
+      const memberInserts = bundle.teams.flatMap((t, idx) =>
+        generated[idx].members.map((m) => ({
+          event_id: eventId,
+          team_id: t.id,
+          guest_id: m.guestId,
+          is_locked: m.isLocked,
+        }))
+      );
+      if (memberInserts.length > 0) {
+        await this.db.from("team_members").insert(memberInserts);
+      }
+      await this.logActivity(eventId, "admin", adminName, "teams_rerolled");
+    } else if (input.action === "toggle_lock") {
+      const member = bundle.teamMembersRaw.find(
+        (m) => m.guestId === input.guestId
+      );
+      if (member) {
+        await this.db
+          .from("team_members")
+          .update({ is_locked: !member.isLocked })
+          .eq("id", member.id);
+      }
+    } else if (input.action === "rename_team") {
+      await this.db
+        .from("teams")
+        .update({ name: input.name.trim().slice(0, 40) })
+        .eq("id", input.teamId);
+    } else if (input.action === "drop_latecomer") {
+      if (bundle.teams.length === 0) {
+        throw new Error("Generate teams before dropping in a latecomer.");
+      }
+      const guest = bundle.guests.find((g) => g.id === input.guestId);
+      if (!guest || !guest.checkedInAt) {
+        throw new Error("Guest must be checked in at the park first.");
+      }
+      const alreadyAssigned = bundle.teamMembersRaw.some(
+        (m) => m.guestId === input.guestId
+      );
+      if (alreadyAssigned) {
+        throw new Error("Guest is already assigned to a team.");
+      }
+      const smallestTeamId = findSmallestTeamId(
+        bundle.teams,
+        bundle.teamMembersRaw
+      );
+      if (!smallestTeamId) throw new Error("No target team found.");
+      await this.db.from("team_members").insert({
+        event_id: eventId,
+        team_id: smallestTeamId,
+        guest_id: guest.id,
+        is_locked: false,
+      });
+      const teamName =
+        bundle.teams.find((t) => t.id === smallestTeamId)?.name ?? "Team";
+      await this.logActivity(
+        eventId,
+        "admin",
+        adminName,
+        "latecomer_dropped_in_team",
+        { guest: guest.displayName, team: teamName }
+      );
+    } else if (input.action === "reveal") {
+      await this.db
+        .from("teams")
+        .update({ is_revealed: true })
+        .eq("event_id", eventId);
+      await this.db.from("assignment_history").insert({
+        event_id: eventId,
+        assignment_type: "teams",
+        snapshot: bundle.teams.map((t) => ({ ...t, isRevealed: true })),
+        created_by: adminName,
+      });
+      await this.logActivity(eventId, "admin", adminName, "teams_revealed");
+    } else if (input.action === "hide") {
+      await this.db
+        .from("teams")
+        .update({ is_revealed: false })
+        .eq("event_id", eventId);
+      await this.logActivity(eventId, "admin", adminName, "teams_hidden");
+    }
+  }
+
+  async mutatePairings(
+    adminName: string,
+    input: PairingActionInput
+  ): Promise<void> {
+    const bundle = await this.loadFullBundle();
+    const eventId = bundle.event.id;
+
+    if (input.action === "generate_draft") {
+      const roundNumber =
+        bundle.pairingRounds.reduce(
+          (max, r) => Math.max(max, r.roundNumber),
+          0
+        ) + 1;
+      const size = Math.max(2, Math.min(6, input.groupSize));
+      const { groups, repeatCount } = generateSmartPairings(
+        bundle.guests,
+        size,
+        bundle.pairingMembersRaw
+      );
+      const { data: round } = await this.db
+        .from("pairing_rounds")
+        .insert({
+          event_id: eventId,
+          round_number: roundNumber,
+          label:
+            input.label?.trim() ||
+            `Round ${roundNumber} (${size === 2 ? "Pairs" : `Groups of ${size}`})`,
+          group_size: size,
+          is_revealed: false,
+        })
+        .select("*")
+        .single();
+
+      if (round && groups.length > 0) {
+        const memberRows = groups.flatMap((g) =>
+          g.guestIds.map((guestId) => ({
+            event_id: eventId,
+            round_id: round.id,
+            group_index: g.groupIndex,
+            guest_id: guestId,
+            is_locked: false,
+          }))
+        );
+        await this.db.from("pairing_members").insert(memberRows);
+      }
+      await this.logActivity(
+        eventId,
+        "admin",
+        adminName,
+        "pairing_draft_generated",
+        { roundNumber, repeatCount }
+      );
+    } else if (input.action === "reroll") {
+      const latest = bundle.pairingRounds[0];
+      if (!latest) throw new Error("Generate a pairing round first.");
+      const olderMembers = bundle.pairingMembersRaw.filter(
+        (m) => m.roundId !== latest.id
+      );
+      const { groups, repeatCount } = generateSmartPairings(
+        bundle.guests,
+        latest.groupSize,
+        olderMembers
+      );
+      await this.db.from("pairing_members").delete().eq("round_id", latest.id);
+      if (groups.length > 0) {
+        const memberRows = groups.flatMap((g) =>
+          g.guestIds.map((guestId) => ({
+            event_id: eventId,
+            round_id: latest.id,
+            group_index: g.groupIndex,
+            guest_id: guestId,
+            is_locked: false,
+          }))
+        );
+        await this.db.from("pairing_members").insert(memberRows);
+      }
+      await this.logActivity(
+        eventId,
+        "admin",
+        adminName,
+        "pairing_round_rerolled",
+        { roundNumber: latest.roundNumber, repeatCount }
+      );
+    } else if (input.action === "reveal") {
+      const target = input.roundId
+        ? bundle.pairingRounds.find((r) => r.id === input.roundId)
+        : bundle.pairingRounds[0];
+      if (target) {
+        await this.db
+          .from("pairing_rounds")
+          .update({ is_revealed: true })
+          .eq("id", target.id);
+        await this.db.from("assignment_history").insert({
+          event_id: eventId,
+          assignment_type: "pairings",
+          snapshot: { ...target, isRevealed: true },
+          created_by: adminName,
+        });
+        await this.logActivity(
+          eventId,
+          "admin",
+          adminName,
+          "pairing_round_revealed",
+          { label: target.label }
+        );
+      }
+    } else if (input.action === "hide") {
+      const target = input.roundId
+        ? bundle.pairingRounds.find((r) => r.id === input.roundId)
+        : bundle.pairingRounds[0];
+      if (target) {
+        await this.db
+          .from("pairing_rounds")
+          .update({ is_revealed: false })
+          .eq("id", target.id);
+      }
+    }
+  }
+
+  async mutateMissions(
+    adminName: string,
+    input: MissionActionInput
+  ): Promise<void> {
+    const bundle = await this.loadFullBundle();
+    const eventId = bundle.event.id;
+
+    if (
+      input.action === "generate_drafts" ||
+      input.action === "reroll_unlocked_drafts"
+    ) {
+      const force = input.action === "reroll_unlocked_drafts";
+      const mDrafts = assignUniquePoolDrafts(
+        bundle.guests,
+        bundle.missionPool,
+        "secretMissionDraft",
+        force
+      );
+      const nDrafts = assignUniquePoolDrafts(
+        bundle.guests,
+        bundle.nicknamePool,
+        "nicknameDraft",
+        force
+      );
+      for (const g of bundle.guests) {
+        await this.db
+          .from("event_guests")
+          .update({
+            secret_mission_draft: mDrafts.get(g.id) ?? g.secretMissionDraft,
+            nickname_draft: nDrafts.get(g.id) ?? g.nicknameDraft,
+          })
+          .eq("id", g.id);
+      }
+      await this.logActivity(eventId, "admin", adminName, input.action);
+    } else if (input.action === "toggle_lock") {
+      const guest = bundle.guests.find((g) => g.id === input.guestId);
+      if (guest) {
+        await this.db
+          .from("event_guests")
+          .update({ mission_locked: !guest.missionLocked })
+          .eq("id", guest.id);
+      }
+    } else if (input.action === "reveal_drafts") {
+      const snapshot = [];
+      for (const g of bundle.guests) {
+        if (g.checkedInAt) {
+          const nick = g.nicknameDraft || g.nickname;
+          const miss = g.secretMissionDraft || g.secretMission;
+          await this.db
+            .from("event_guests")
+            .update({ nickname: nick, secret_mission: miss })
+            .eq("id", g.id);
+          snapshot.push({
+            guestId: g.id,
+            displayName: g.displayName,
+            nickname: nick,
+            secretMission: miss,
+          });
+        }
+      }
+      await this.db.from("assignment_history").insert({
+        event_id: eventId,
+        assignment_type: "missions",
+        snapshot,
+        created_by: adminName,
+      });
+      await this.logActivity(
+        eventId,
+        "admin",
+        adminName,
+        "missions_drafts_revealed"
+      );
+    } else if (input.action === "add_pool_item") {
+      const table = input.pool === "mission" ? "mission_pool" : "nickname_pool";
+      await this.db.from(table).insert({
+        event_id: eventId,
+        text: input.text.trim(),
+        is_active: true,
+      });
+    } else if (input.action === "delete_pool_item") {
+      const table = input.pool === "mission" ? "mission_pool" : "nickname_pool";
+      await this.db.from(table).delete().eq("id", input.itemId);
+    }
+  }
+
+  async createSurprise(
+    adminName: string,
+    input: CreateSurpriseInput
+  ): Promise<SurpriseRecord> {
+    const event = await this.getPrimaryEvent();
+    const { data, error } = await this.db
+      .from("surprises")
+      .insert({
+        event_id: event.id,
+        title: input.title.trim(),
+        prompt: input.prompt.trim(),
+        category: input.category,
+        target_type: input.targetType,
+        status: input.scheduledFor ? "scheduled" : "draft",
+        scheduled_for: input.scheduledFor ?? null,
+      })
+      .select("*")
+      .single();
+    if (error || !data) throw new Error("Failed to create surprise");
+    await this.logActivity(event.id, "admin", adminName, "surprise_created", {
+      title: input.title.trim(),
+    });
+    return mapSurprise(data);
+  }
+
+  async mutateSurprise(
+    adminName: string,
+    surpriseId: string,
+    input: SurpriseActionInput
+  ): Promise<SurpriseRecord> {
+    const bundle = await this.loadFullBundle();
+    const surprise = bundle.surprises.find((s) => s.id === surpriseId);
+    if (!surprise) throw new Error("Surprise not found");
+    const now = new Date().toISOString();
+    const updates: Record<string, unknown> = {};
+
+    if (input.action === "trigger") {
+      await this.db
+        .from("surprises")
+        .update({ status: "completed", ended_at: now })
+        .eq("event_id", bundle.event.id)
+        .eq("status", "active");
+
+      const checkedIn = bundle.guests.filter((g) => Boolean(g.checkedInAt));
+      const pool = checkedIn.length > 0 ? checkedIn : bundle.guests;
+      let targetIds: string[] = [];
+      if (surprise.targetType === "random_guest" && pool.length > 0) {
+        targetIds = [shuffleArray(pool)[0].id];
+      } else if (surprise.targetType === "random_pair" && pool.length > 0) {
+        targetIds = shuffleArray(pool)
+          .slice(0, Math.min(2, pool.length))
+          .map((g) => g.id);
+      }
+      updates.status = "active";
+      updates.target_guest_ids = targetIds;
+      updates.triggered_at = now;
+      updates.ended_at = null;
+      await this.logActivity(
+        bundle.event.id,
+        "admin",
+        adminName,
+        "surprise_triggered",
+        { title: surprise.title }
+      );
+    } else if (input.action === "complete") {
+      updates.status = "completed";
+      updates.ended_at = now;
+      await this.logActivity(
+        bundle.event.id,
+        "admin",
+        adminName,
+        "surprise_completed",
+        { title: surprise.title }
+      );
+    } else if (input.action === "cancel") {
+      updates.status = "cancelled";
+      updates.ended_at = now;
+    } else if (input.action === "schedule") {
+      updates.status = "scheduled";
+      updates.scheduled_for = input.scheduledFor;
+    } else if (input.action === "edit") {
+      if (input.title !== undefined) updates.title = input.title.trim();
+      if (input.prompt !== undefined) updates.prompt = input.prompt.trim();
+      if (input.category !== undefined) updates.category = input.category;
+      if (input.targetType !== undefined) updates.target_type = input.targetType;
+    }
+
+    const { data: updated } = await this.db
+      .from("surprises")
+      .update(updates)
+      .eq("id", surpriseId)
+      .select("*")
+      .single();
+    return mapSurprise(updated);
+  }
+
+  async deleteSurprise(adminName: string, surpriseId: string): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("surprises").delete().eq("id", surpriseId);
+    await this.logActivity(event.id, "admin", adminName, "surprise_deleted", {
+      surpriseId,
+    });
+  }
+
+  async moderateSong(
+    adminName: string,
+    songId: string,
+    status: SongStatus
+  ): Promise<void> {
+    const { data } = await this.db
+      .from("song_submissions")
+      .select("event_id, title")
+      .eq("id", songId)
+      .single();
+    if (!data) throw new Error("Song not found");
+    await this.db
+      .from("song_submissions")
+      .update({ status })
+      .eq("id", songId);
+    await this.logActivity(data.event_id, "admin", adminName, "song_moderated", {
+      title: data.title,
+      status,
+    });
+  }
+
+  async deleteSong(adminName: string, songId: string): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("song_submissions").delete().eq("id", songId);
+    await this.logActivity(event.id, "admin", adminName, "song_deleted", {
+      songId,
+    });
+  }
+
+  async createParkQuote(
+    guestId: string,
+    quoteText: string,
+    saidBy: string
+  ): Promise<{ ok: true; id: string } | { ok: false; error: string; status: number }> {
+    const event = await this.getPrimaryEvent();
+    const guest = await this.getGuestById(guestId);
+    if (!guest) return { ok: false, error: "Guest not found.", status: 404 };
+    const { data, error } = await this.db
+      .from("park_quotes")
+      .insert({
+        event_id: event.id,
+        quote_text: quoteText.trim().slice(0, 220),
+        said_by: saidBy.trim().slice(0, 60),
+        submitted_by_guest_id: guestId,
+        is_hidden: false,
+      })
+      .select("id")
+      .single();
+    if (error || !data) {
+      return { ok: false, error: "Failed to post quote.", status: 400 };
+    }
+    await this.logActivity(event.id, "guest", guest.displayName, "quote_posted", {
+      saidBy: saidBy.trim(),
+    });
+    return { ok: true, id: data.id };
+  }
+
+  async moderateParkQuote(
+    adminName: string,
+    quoteId: string,
+    isHidden: boolean
+  ): Promise<void> {
+    const { data } = await this.db
+      .from("park_quotes")
+      .select("event_id")
+      .eq("id", quoteId)
+      .single();
+    if (!data) throw new Error("Quote not found");
+    await this.db
+      .from("park_quotes")
+      .update({ is_hidden: isHidden })
+      .eq("id", quoteId);
+    await this.logActivity(
+      data.event_id,
+      "admin",
+      adminName,
+      isHidden ? "quote_hidden" : "quote_unhidden",
+      { quoteId }
+    );
+  }
+
+  async deleteParkQuote(adminName: string, quoteId: string): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("park_quotes").delete().eq("id", quoteId);
+    await this.logActivity(event.id, "admin", adminName, "quote_deleted", {
+      quoteId,
+    });
+  }
+
+  async submitGameResponse(
+    guestId: string,
+    choice: string
+  ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+    const event = await this.getPrimaryEvent();
+    const { data: sessionRow } = await this.db
+      .from("game_sessions")
+      .select("*")
+      .eq("event_id", event.id)
+      .eq("status", "active")
+      .maybeSingle();
+    if (!sessionRow) {
+      return { ok: false, error: "No active game round right now.", status: 404 };
+    }
+    const session = mapGameSession(sessionRow);
+    if (session.roundState.isRevealed) {
+      return { ok: false, error: "Round results are already revealed!", status: 409 };
+    }
+    const nextState: GameRoundState = {
+      ...session.roundState,
+      responses: {
+        ...session.roundState.responses,
+        [guestId]: choice.trim(),
+      },
+    };
+    await this.db
+      .from("game_sessions")
+      .update({ round_state: nextState })
+      .eq("id", session.id);
+    await this.bumpSyncVersion(event.id);
+    return { ok: true };
+  }
+
+  async mutateGameSession(
+    adminName: string,
+    input: GameSessionActionInput
+  ): Promise<void> {
+    const bundle = await this.loadFullBundle();
+    const eventId = bundle.event.id;
+    const now = new Date().toISOString();
+
+    if (input.action === "start") {
+      const game = bundle.games.find((g) => g.id === input.gameId);
+      if (!game) throw new Error("Game not found");
+
+      await this.db
+        .from("game_sessions")
+        .update({ status: "completed", ended_at: now })
+        .eq("event_id", eventId)
+        .eq("status", "active");
+
+      const checkedIn = bundle.guests.filter((g) => Boolean(g.checkedInAt));
+      const defaultSpotlight = (checkedIn[0] ?? bundle.guests[0])?.id;
+      const wsi =
+        game.slug === "who_said_it"
+          ? pickWhoSaidItFact(bundle.guests)
+          : null;
+      const wdt =
+        game.slug === "who_dropped_track"
+          ? pickWhoDroppedTrack(bundle.songs)
+          : null;
+      const roles =
+        game.slug === "mafia" ? dealMafiaRoles(bundle.guests) : undefined;
+
+      const roundState: GameRoundState = {
+        promptIndex: 0,
+        spotlightGuestId:
+          game.slug === "two_truths" ? defaultSpotlight : undefined,
+        whoSaidItAuthorId: wsi?.authorId,
+        whoSaidItQuote: wsi?.quote,
+        trackSongId: wdt?.songId,
+        trackTitle: wdt?.title,
+        trackArtist: wdt?.artist,
+        trackSpotifyUrl: wdt?.spotifyUrl,
+        trackSpotifyTrackId: wdt?.spotifyTrackId,
+        trackArtworkUrl: wdt?.artworkUrl,
+        trackSubmitterId: wdt?.submitterGuestId,
+        isRevealed: false,
+        responses: {},
+        rolesByGuestId: roles,
+      };
+      await this.db.from("game_sessions").insert({
+        event_id: eventId,
+        game_id: game.id,
+        status: "active",
+        winner_summary: "",
+        round_state: roundState,
+        started_at: now,
+      });
+      await this.logActivity(eventId, "admin", adminName, "game_started", {
+        game: game.name,
+      });
+      await this.bumpSyncVersion(eventId);
+      return;
+    }
+
+    const session = bundle.gameSessions.find((s) => s.status === "active");
+    if (!session) throw new Error("No active game session.");
+    const game = bundle.games.find((g) => g.id === session.gameId);
+    const visiblePrompts = game
+      ? game.prompts.filter(
+          (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
+        )
+      : [];
+
+    let nextState = { ...session.roundState };
+
+    if (input.action === "next_prompt" || input.action === "prev_prompt") {
+      const delta = input.action === "next_prompt" ? 1 : -1;
+      const nextIdx =
+        visiblePrompts.length > 0
+          ? (session.roundState.promptIndex + delta + visiblePrompts.length) %
+            visiblePrompts.length
+          : 0;
+      const wsi =
+        game?.slug === "who_said_it"
+          ? pickWhoSaidItFact(bundle.guests, session.roundState.whoSaidItAuthorId)
+          : null;
+      const wdt =
+        game?.slug === "who_dropped_track"
+          ? pickWhoDroppedTrack(bundle.songs, session.roundState.trackSongId)
+          : null;
+      nextState = {
+        ...nextState,
+        promptIndex: nextIdx,
+        customPromptText: undefined,
+        customOptionA: undefined,
+        customOptionB: undefined,
+        whoSaidItAuthorId: wsi?.authorId,
+        whoSaidItQuote: wsi?.quote,
+        trackSongId: wdt?.songId,
+        trackTitle: wdt?.title,
+        trackArtist: wdt?.artist,
+        trackSpotifyUrl: wdt?.spotifyUrl,
+        trackSpotifyTrackId: wdt?.spotifyTrackId,
+        trackArtworkUrl: wdt?.artworkUrl,
+        trackSubmitterId: wdt?.submitterGuestId,
+        correctChoice: undefined,
+        isRevealed: false,
+        responses: {},
+      };
+    } else if (input.action === "edit_prompt") {
+      nextState.customPromptText = input.customPromptText.trim();
+      if (input.customOptionA !== undefined)
+        nextState.customOptionA = input.customOptionA.trim();
+      if (input.customOptionB !== undefined)
+        nextState.customOptionB = input.customOptionB.trim();
+    } else if (input.action === "set_spotlight") {
+      nextState.spotlightGuestId = input.guestId;
+      nextState.isRevealed = false;
+      nextState.correctChoice = undefined;
+      nextState.responses = {};
+    } else if (input.action === "reveal_round") {
+      nextState.isRevealed = true;
+      if (input.correctChoice) nextState.correctChoice = input.correctChoice;
+      const winningAnswer =
+        input.correctChoice ??
+        (game?.slug === "who_said_it"
+          ? session.roundState.whoSaidItAuthorId
+          : game?.slug === "who_dropped_track"
+          ? session.roundState.trackSubmitterId
+          : undefined);
+      if (input.autoAwardPoints && winningAnswer) {
+        const rows = Object.entries(session.roundState.responses)
+          .filter(([, resp]) => resp === winningAnswer)
+          .map(([gId]) => ({
+            event_id: eventId,
+            session_id: session.id,
+            guest_id: gId,
+            points: 10,
+            note: `${game?.name ?? "Game"} correct guess`,
+          }));
+        if (rows.length > 0) {
+          await this.db.from("game_scores").insert(rows);
+        }
+      }
+      await this.logActivity(
+        eventId,
+        "admin",
+        adminName,
+        "game_round_revealed",
+        { game: game?.name ?? "" }
+      );
+    } else if (input.action === "hide_round") {
+      nextState.isRevealed = false;
+    } else if (input.action === "deal_roles") {
+      nextState.rolesByGuestId = dealMafiaRoles(bundle.guests);
+      await this.logActivity(eventId, "admin", adminName, "mafia_roles_dealt");
+    } else if (input.action === "complete") {
+      await this.db
+        .from("game_sessions")
+        .update({
+          status: "completed",
+          ended_at: now,
+          winner_summary: input.winnerSummary?.trim() ?? "",
+        })
+        .eq("id", session.id);
+      await this.logActivity(eventId, "admin", adminName, "game_completed", {
+        game: game?.name ?? "",
+      });
+      await this.bumpSyncVersion(eventId);
+      return;
+    }
+
+    await this.db
+      .from("game_sessions")
+      .update({ round_state: nextState })
+      .eq("id", session.id);
+    await this.bumpSyncVersion(eventId);
+  }
+
+  async createPoll(
+    adminName: string,
+    input: { question: string; options: string[]; hideResultsUntilClosed: boolean }
+  ): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    const { data: poll } = await this.db
+      .from("polls")
+      .insert({
+        event_id: event.id,
+        question: input.question.trim(),
+        status: "open",
+        hide_results_until_closed: input.hideResultsUntilClosed,
+        results_revealed: false,
+      })
+      .select("*")
+      .single();
+    if (poll) {
+      await this.db.from("poll_options").insert(
+        input.options.map((label, idx) => ({
+          event_id: event.id,
+          poll_id: poll.id,
+          label: label.trim(),
+          sort_order: idx + 1,
+        }))
+      );
+    }
+    await this.logActivity(event.id, "admin", adminName, "poll_created", {
+      question: input.question.trim(),
+    });
+    await this.bumpSyncVersion(event.id);
+  }
+
+  async mutatePoll(
+    adminName: string,
+    pollId: string,
+    input: PollActionInput
+  ): Promise<void> {
+    const { data: poll } = await this.db
+      .from("polls")
+      .select("*")
+      .eq("id", pollId)
+      .single();
+    if (!poll) throw new Error("Poll not found");
+    const updates: Record<string, unknown> = {};
+    if (input.action === "open" || input.action === "reopen")
+      updates.status = "open";
+    else if (input.action === "close") updates.status = "closed";
+    else if (input.action === "cancel") updates.status = "cancelled";
+    else if (input.action === "reveal_results") updates.results_revealed = true;
+    else if (input.action === "hide_results") updates.results_revealed = false;
+
+    await this.db.from("polls").update(updates).eq("id", pollId);
+    await this.logActivity(
+      poll.event_id,
+      "admin",
+      adminName,
+      `poll_${input.action}`,
+      { question: poll.question }
+    );
+    await this.bumpSyncVersion(poll.event_id);
+  }
+
+  async deletePoll(adminName: string, pollId: string): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("polls").delete().eq("id", pollId);
+    await this.logActivity(event.id, "admin", adminName, "poll_deleted", {
+      pollId,
+    });
+    await this.bumpSyncVersion(event.id);
+  }
+
+  async submitPollVote(
+    guestId: string,
+    pollId: string,
+    optionId: string
+  ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+    const { data: poll } = await this.db
+      .from("polls")
+      .select("*")
+      .eq("id", pollId)
+      .maybeSingle();
+    if (!poll || poll.status !== "open") {
+      return { ok: false, error: "This poll is not open for voting.", status: 403 };
+    }
+    const { data: option } = await this.db
+      .from("poll_options")
+      .select("id")
+      .eq("id", optionId)
+      .eq("poll_id", pollId)
+      .maybeSingle();
+    if (!option) {
+      return { ok: false, error: "Invalid poll option.", status: 400 };
+    }
+    const { error } = await this.db.from("votes").insert({
+      event_id: poll.event_id,
+      poll_id: pollId,
+      option_id: optionId,
+      guest_id: guestId,
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: "You already locked in your vote for this poll.",
+        status: 409,
+      };
+    }
+    await this.bumpSyncVersion(poll.event_id);
+    return { ok: true };
+  }
+
+  async awardScore(
+    adminName: string,
+    input: {
+      teamId?: string;
+      guestId?: string;
+      points: number;
+      note: string;
+      sessionId?: string;
+    }
+  ): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("game_scores").insert({
+      event_id: event.id,
+      session_id: input.sessionId ?? null,
+      team_id: input.teamId ?? null,
+      guest_id: input.guestId ?? null,
+      points: input.points,
+      note: input.note.trim(),
+    });
+    await this.logActivity(event.id, "admin", adminName, "score_awarded", {
+      points: input.points,
+      note: input.note.trim(),
+    });
+    await this.bumpSyncVersion(event.id);
+  }
+
+  async deleteScore(adminName: string, scoreId: string): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("game_scores").delete().eq("id", scoreId);
+    await this.logActivity(event.id, "admin", adminName, "score_deleted", {
+      scoreId,
+    });
+    await this.bumpSyncVersion(event.id);
+  }
+
+  async createAward(
+    adminName: string,
+    input: { title: string; description: string }
+  ): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    const { data: existing } = await this.db
+      .from("awards")
+      .select("sort_order")
+      .eq("event_id", event.id);
+    const maxOrder = (existing ?? []).reduce(
+      (max, a) => Math.max(max, Number(a.sort_order ?? 0)),
+      0
+    );
+    await this.db.from("awards").insert({
+      event_id: event.id,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      sort_order: maxOrder + 1,
+    });
+    await this.logActivity(event.id, "admin", adminName, "award_created", {
+      title: input.title.trim(),
+    });
+    await this.bumpSyncVersion(event.id);
+  }
+
+  async mutateAward(
+    adminName: string,
+    awardId: string,
+    input: AwardActionInput
+  ): Promise<void> {
+    const bundle = await this.loadFullBundle();
+    const eventId = bundle.event.id;
+
+    const pickTopNominee = (id: string): string | null => {
+      const tally = new Map<string, number>();
+      for (const v of bundle.awardVotes) {
+        if (v.awardId === id) {
+          tally.set(v.nomineeGuestId, (tally.get(v.nomineeGuestId) ?? 0) + 1);
+        }
+      }
+      return [...tally.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+    };
+
+    if (input.action === "reveal_all") {
+      for (const a of bundle.awards) {
+        const winnerId = a.winnerGuestId ?? pickTopNominee(a.id);
+        await this.db
+          .from("awards")
+          .update({ winner_guest_id: winnerId, is_revealed: true })
+          .eq("id", a.id);
+      }
+      await this.logActivity(eventId, "admin", adminName, "all_awards_revealed");
+      await this.bumpSyncVersion(eventId);
+      return;
+    }
+
+    const award = bundle.awards.find((a) => a.id === awardId);
+    if (!award) throw new Error("Award not found");
+
+    const updates: Record<string, unknown> = {};
+    if (input.action === "set_winner") updates.winner_guest_id = input.guestId;
+    else if (input.action === "reveal") {
+      updates.winner_guest_id = award.winnerGuestId ?? pickTopNominee(award.id);
+      updates.is_revealed = true;
+      await this.logActivity(eventId, "admin", adminName, "award_revealed", {
+        title: award.title,
+      });
+    } else if (input.action === "hide") updates.is_revealed = false;
+    else if (input.action === "edit") {
+      updates.title = input.title.trim();
+      updates.description = input.description.trim();
+    }
+    await this.db.from("awards").update(updates).eq("id", awardId);
+    await this.bumpSyncVersion(eventId);
+  }
+
+  async deleteAward(adminName: string, awardId: string): Promise<void> {
+    const event = await this.getPrimaryEvent();
+    await this.db.from("awards").delete().eq("id", awardId);
+    await this.logActivity(event.id, "admin", adminName, "award_deleted", {
+      awardId,
+    });
+    await this.bumpSyncVersion(event.id);
+  }
+
+  async submitAwardVote(
+    guestId: string,
+    awardId: string,
+    nomineeGuestId: string
+  ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+    const event = await this.getPrimaryEvent();
+    if (!event.awardsVotingOpen) {
+      return {
+        ok: false,
+        error: "Awards voting has not been opened by the organiser.",
+        status: 403,
+      };
+    }
+    await this.db.from("award_votes").upsert(
+      {
+        event_id: event.id,
+        award_id: awardId,
+        voter_guest_id: guestId,
+        nominee_guest_id: nomineeGuestId,
+      },
+      { onConflict: "award_id,voter_guest_id" }
+    );
+    await this.bumpSyncVersion(event.id);
+    return { ok: true };
+  }
+}

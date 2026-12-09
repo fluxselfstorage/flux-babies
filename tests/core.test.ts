@@ -1,0 +1,519 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { hashPin, verifyPin } from "../src/lib/auth/crypto";
+import {
+  checkRateLimit,
+  recordFailedAttempt,
+  resetAllRateLimits,
+} from "../src/lib/auth/rate-limit";
+import {
+  findSmallestTeamId,
+  generateBalancedTeams,
+  generateSmartPairings,
+} from "../src/lib/randomiser";
+import {
+  buildLeaderboardDTO,
+  sanitizeGuestDashboard,
+  toGuestAdminDTO,
+} from "../src/lib/data/dto";
+import { createDemoSeedState } from "../src/lib/data/demo-seed";
+import {
+  getSpotifyPlaylistEmbedUrl,
+  parseSpotifyOEmbedTitle,
+  parseSpotifyPlaylistId,
+  parseSpotifyTrackId,
+} from "../src/lib/spotify";
+
+test("PIN hashing and timing-safe verification", () => {
+  const hash = hashPin("1234");
+  assert.ok(hash.includes(":"));
+  assert.equal(verifyPin("1234", hash), true);
+  assert.equal(verifyPin("9999", hash), false);
+  assert.equal(verifyPin("1234", "invalid-format"), false);
+});
+
+test("Rate limiter blocks after 5 failed attempts", () => {
+  resetAllRateLimits();
+  const key = "test:ip:guest1";
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(checkRateLimit(key).allowed, true);
+    recordFailedAttempt(key);
+  }
+  const blocked = checkRateLimit(key);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds > 0);
+});
+
+test("Balanced teams include only checked-in guests and preserve locks", () => {
+  const seed = createDemoSeedState();
+  // Check in 5 guests only
+  for (let i = 0; i < 5; i += 1) {
+    seed.guests[i].checkedInAt = new Date().toISOString();
+  }
+  const lockedGuestId = seed.guests[0].id;
+  const locks = new Map([[lockedGuestId, 1]]);
+  const teams = generateBalancedTeams(seed.guests, 2, locks);
+
+  assert.equal(teams.length, 2);
+  const totalAssigned = teams.reduce((acc, t) => acc + t.members.length, 0);
+  assert.equal(totalAssigned, 5);
+  assert.ok(
+    Math.abs(teams[0].members.length - teams[1].members.length) <= 1,
+    "Team sizes should differ by at most 1"
+  );
+  assert.ok(
+    teams[1].members.some((m) => m.guestId === lockedGuestId && m.isLocked),
+    "Locked guest must remain in locked team"
+  );
+});
+
+test("Smart pairings minimize repeated pairs across rounds", () => {
+  const seed = createDemoSeedState();
+  const checkedIn = seed.guests.slice(0, 6);
+  for (const g of checkedIn) {
+    g.checkedInAt = new Date().toISOString();
+  }
+  const round1 = generateSmartPairings(checkedIn, 2, []);
+  assert.equal(round1.groups.length, 3);
+
+  const pastMembers = round1.groups.flatMap((grp) =>
+    grp.guestIds.map((guestId, idx) => ({
+      id: `${grp.groupIndex}-${idx}`,
+      eventId: seed.event.id,
+      roundId: "r1",
+      groupIndex: grp.groupIndex,
+      guestId,
+      isLocked: false,
+    }))
+  );
+
+  const round2 = generateSmartPairings(checkedIn, 2, pastMembers);
+  assert.equal(round2.repeatCount, 0, "Should find a 0-repeat pairing for 6 guests");
+});
+
+test("Guest DTO sanitization strips secrets, unrevealed teams, and pre-checkin missions", () => {
+  const seed = createDemoSeedState();
+  const targetGuest = seed.guests[1];
+  targetGuest.secretMission = "TOP SECRET";
+  targetGuest.nickname = "Secret Alias";
+
+  const dtoBefore = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: targetGuest,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [
+      {
+        id: "t1",
+        name: "Hidden Team",
+        color: "#000",
+        isRevealed: false,
+        sortOrder: 0,
+        members: [
+          {
+            guestId: targetGuest.id,
+            displayName: targetGuest.displayName,
+            nickname: "X",
+            isLocked: false,
+          },
+        ],
+      },
+    ],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: seed.songVotes,
+  });
+
+  const serialized = JSON.stringify(dtoBefore);
+  assert.equal(serialized.includes("TOP SECRET"), false);
+  assert.equal(serialized.includes("Hidden Team"), false);
+  assert.equal(serialized.includes(targetGuest.inviteCode), false);
+  assert.equal(serialized.includes(targetGuest.pinHash), false);
+  assert.equal(serialized.includes('"contributionStatus":'), false);
+  assert.equal(serialized.includes('"contributionAmount":'), false);
+  assert.equal(serialized.includes('"contributionNote":'), false);
+  assert.equal(dtoBefore.self.missionsUnlocked, false);
+});
+
+test("Secret Ammo (funFact) never leaks to other guests and hidden quotes are stripped", () => {
+  const seed = createDemoSeedState();
+  const viewer = seed.guests[0];
+  const other = seed.guests[1];
+  other.funFact = "ONLY_ORGANISERS_SHOULD_SEE_THIS_FACT";
+
+  seed.parkQuotes.push({
+    id: "pq-hidden",
+    eventId: seed.event.id,
+    quoteText: "HIDDEN_MOD_QUOTE",
+    saidBy: "David",
+    submittedByGuestId: other.id,
+    isHidden: true,
+    createdAt: new Date().toISOString(),
+  });
+
+  const dto = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: viewer,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: seed.songVotes,
+    parkQuotes: seed.parkQuotes,
+  });
+
+  const serialized = JSON.stringify(dto);
+  assert.equal(serialized.includes("ONLY_ORGANISERS_SHOULD_SEE_THIS_FACT"), false);
+  assert.equal(serialized.includes("HIDDEN_MOD_QUOTE"), false);
+  assert.equal(dto.self.funFact, viewer.funFact);
+
+  const adminView = toGuestAdminDTO(other, seed.guests);
+  assert.equal(adminView.funFact, "ONLY_ORGANISERS_SHOULD_SEE_THIS_FACT");
+});
+
+test("findSmallestTeamId selects team with fewest members for latecomer drop-in", () => {
+  const teams = [
+    { id: "team-a", sortOrder: 0 },
+    { id: "team-b", sortOrder: 1 },
+  ];
+  const members = [
+    { teamId: "team-a" },
+    { teamId: "team-a" },
+    { teamId: "team-b" },
+  ];
+  assert.equal(findSmallestTeamId(teams, members), "team-b");
+  assert.equal(findSmallestTeamId([], members), null);
+});
+
+test("Pass 2 DTO sanitization strips unrevealed Who Said It authors, Mafia roles, Trivia answers, Poll tallies, and Award winners", () => {
+  const seed = createDemoSeedState();
+  const viewer = seed.guests[0];
+  const other = seed.guests[1];
+  const whoSaidItGame = seed.games.find((g) => g.slug === "who_said_it")!;
+  const mafiaGame = seed.games.find((g) => g.slug === "mafia")!;
+
+  // Case 1: Unrevealed Who Said It? + Unrevealed Poll + Hidden Leaderboard + Unrevealed Award
+  const dto1 = sanitizeGuestDashboard({
+    mode: "demo",
+    event: { ...seed.event, leaderboardVisible: false },
+    stages: seed.stages,
+    currentGuest: viewer,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: seed.songVotes,
+    games: seed.games,
+    gameSessions: [
+      {
+        id: "gs-1",
+        eventId: seed.event.id,
+        gameId: whoSaidItGame.id,
+        status: "active",
+        winnerSummary: "",
+        roundState: {
+          promptIndex: 0,
+          whoSaidItAuthorId: other.id,
+          whoSaidItQuote: "SECRET_FACT_QUOTE",
+          isRevealed: false,
+          responses: { [viewer.id]: other.id },
+        },
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+      },
+    ],
+    gameScores: [
+      {
+        id: "sc-1",
+        eventId: seed.event.id,
+        sessionId: null,
+        teamId: null,
+        guestId: other.id,
+        points: 25,
+        note: "Hidden points",
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    polls: [
+      {
+        id: "p1",
+        eventId: seed.event.id,
+        question: "Test Poll",
+        status: "open",
+        hideResultsUntilClosed: true,
+        resultsRevealed: false,
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    pollOptions: [
+      { id: "o1", eventId: seed.event.id, pollId: "p1", label: "Opt A", sortOrder: 1 },
+      { id: "o2", eventId: seed.event.id, pollId: "p1", label: "Opt B", sortOrder: 2 },
+    ],
+    pollVotes: [
+      { id: "v1", eventId: seed.event.id, pollId: "p1", optionId: "o1", guestId: other.id, createdAt: new Date().toISOString() },
+    ],
+    awards: [
+      {
+        id: "aw-test",
+        eventId: seed.event.id,
+        title: "Secret Award",
+        description: "",
+        winnerGuestId: other.id,
+        isRevealed: false,
+        sortOrder: 1,
+      },
+    ],
+  });
+
+  assert.equal(dto1.activeGame?.revealedAuthorName, undefined);
+  assert.equal(dto1.activeGame?.tally, undefined);
+  assert.equal(dto1.polls[0].resultsVisible, false);
+  assert.equal(dto1.polls[0].options[0].voteCount, undefined);
+  assert.equal(dto1.leaderboard.visible, false);
+  assert.equal(dto1.leaderboard.individuals.length, 0);
+  assert.equal(dto1.awards[0].winnerName, null);
+
+  // Trivia answers must never appear in guest gamesLibrary
+  const trivia = dto1.gamesLibrary.find((g) => g.slug === "lagos_trivia")!;
+  assert.equal(JSON.stringify(trivia).includes("Tax planning"), false);
+
+  // Case 2: Mafia secret role only returns viewer's own role
+  const dto2 = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: viewer,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: seed.songVotes,
+    games: seed.games,
+    gameSessions: [
+      {
+        id: "gs-2",
+        eventId: seed.event.id,
+        gameId: mafiaGame.id,
+        status: "active",
+        winnerSummary: "",
+        roundState: {
+          promptIndex: 0,
+          isRevealed: false,
+          responses: {},
+          rolesByGuestId: { [viewer.id]: "Detective", [other.id]: "Mafia" },
+        },
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+      },
+    ],
+  });
+
+  assert.equal(dto2.activeGame?.mySecretRole, "Detective");
+  assert.equal("rolesByGuestId" in (dto2.activeGame ?? {}), false);
+  assert.equal(JSON.stringify(dto2.activeGame).includes(other.id), false);
+});
+
+test("buildLeaderboardDTO aggregates team and individual scores accurately", () => {
+  const seed = createDemoSeedState();
+  const g1 = seed.guests[0];
+  const g2 = seed.guests[1];
+  const teams = [
+    {
+      id: "t1",
+      name: "Team Agbado",
+      color: "#143B2B",
+      isRevealed: true,
+      sortOrder: 0,
+      members: [],
+    },
+    {
+      id: "t2",
+      name: "Team Palm Wine",
+      color: "#2B593F",
+      isRevealed: true,
+      sortOrder: 1,
+      members: [],
+    },
+  ];
+  const scores = [
+    { id: "s1", eventId: seed.event.id, sessionId: null, teamId: "t2", guestId: null, points: 30, note: "Charades", createdAt: "" },
+    { id: "s2", eventId: seed.event.id, sessionId: null, teamId: "t1", guestId: null, points: 10, note: "Trivia", createdAt: "" },
+    { id: "s3", eventId: seed.event.id, sessionId: null, teamId: "t2", guestId: null, points: 15, note: "Bonus", createdAt: "" },
+    { id: "s4", eventId: seed.event.id, sessionId: null, teamId: null, guestId: g2.id, points: 20, note: "Two Truths", createdAt: "" },
+    { id: "s5", eventId: seed.event.id, sessionId: null, teamId: null, guestId: g1.id, points: 10, note: "Guess", createdAt: "" },
+  ];
+
+  const board = buildLeaderboardDTO(teams, seed.guests, scores, true, "games");
+  assert.equal(board.visible, true);
+  assert.equal(board.teams[0].name, "Team Palm Wine");
+  assert.equal(board.teams[0].points, 45);
+  assert.equal(board.teams[1].points, 10);
+  assert.equal(board.individuals[0].guestId, g2.id);
+  assert.equal(board.individuals[0].points, 20);
+});
+
+test("Spotify URL parsing extracts track/playlist IDs and builds clean embeds", () => {
+  assert.equal(
+    parseSpotifyTrackId("https://open.spotify.com/track/5FG7Tl93LdH117jEKYl3Wg?si=abc123"),
+    "5FG7Tl93LdH117jEKYl3Wg"
+  );
+  assert.equal(
+    parseSpotifyTrackId("https://open.spotify.com/intl-en/track/5YbPxJwPfrj7uswNwoF1pJ"),
+    "5YbPxJwPfrj7uswNwoF1pJ"
+  );
+  assert.equal(
+    parseSpotifyTrackId("spotify:track:0WtM2NBVQNNJLh6scP13H8"),
+    "0WtM2NBVQNNJLh6scP13H8"
+  );
+  assert.equal(parseSpotifyTrackId("https://example.com/not-spotify"), null);
+
+  assert.equal(
+    parseSpotifyPlaylistId("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=1"),
+    "37i9dQZF1DXcBWIGoYBM5M"
+  );
+  assert.equal(
+    getSpotifyPlaylistEmbedUrl("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"),
+    "https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M?theme=0"
+  );
+
+  assert.deepEqual(
+    parseSpotifyOEmbedTitle("Essence - song and lyrics by Wizkid, Tems | Spotify"),
+    { title: "Essence", artist: "Wizkid, Tems" }
+  );
+  assert.deepEqual(parseSpotifyOEmbedTitle("Last Last", "Burna Boy"), {
+    title: "Last Last",
+    artist: "Burna Boy",
+  });
+});
+
+test("Secret 3-song cap & anonymous playlist DTOs hide submitters from other guests", () => {
+  const seed = createDemoSeedState();
+  assert.equal(seed.event.maxSongsPerGuest, 3);
+
+  const viewer = seed.guests[0]; // g-ayomide-a submitted song-1
+  const dto = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: viewer,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: [],
+  });
+
+  const approvedSerialized = JSON.stringify(dto.playlist.approvedSongs);
+  assert.equal(approvedSerialized.includes("submittedByName"), false);
+  assert.equal(approvedSerialized.includes("submittedByGuestId"), false);
+  assert.equal(approvedSerialized.includes("g-david"), false);
+
+  const myTrack = dto.playlist.approvedSongs.find((s) => s.id === "song-1")!;
+  const otherTrack = dto.playlist.approvedSongs.find((s) => s.id === "song-2")!;
+  assert.equal(myTrack.isMine, true);
+  assert.equal(otherTrack.isMine, false);
+});
+
+test("Who Dropped This Track DTO never leaks submitter ID or name before Admin reveals", () => {
+  const seed = createDemoSeedState();
+  const viewer = seed.guests[0];
+  const other = seed.guests[1];
+  const trackGame = seed.games.find((g) => g.slug === "who_dropped_track")!;
+
+  const hiddenDto = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: viewer,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: [],
+    games: seed.games,
+    gameSessions: [
+      {
+        id: "gs-track-1",
+        eventId: seed.event.id,
+        gameId: trackGame.id,
+        status: "active",
+        winnerSummary: "",
+        roundState: {
+          promptIndex: 0,
+          trackSongId: "song-2",
+          trackTitle: "Last Last",
+          trackArtist: "Burna Boy",
+          trackSpotifyUrl: "https://open.spotify.com/track/5YbPxJwPfrj7uswNwoF1pJ",
+          trackSpotifyTrackId: "5YbPxJwPfrj7uswNwoF1pJ",
+          trackArtworkUrl: "",
+          trackSubmitterId: other.id,
+          isRevealed: false,
+          responses: { [viewer.id]: other.id },
+        },
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+      },
+    ],
+  });
+
+  assert.equal(hiddenDto.activeGame?.currentTrack?.title, "Last Last");
+  assert.equal(hiddenDto.activeGame?.revealedAuthorName, undefined);
+  assert.equal(hiddenDto.activeGame?.tally, undefined);
+  assert.equal("trackSubmitterId" in (hiddenDto.activeGame ?? {}), false);
+
+  const revealedDto = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: viewer,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    songVotes: [],
+    games: seed.games,
+    gameSessions: [
+      {
+        id: "gs-track-1",
+        eventId: seed.event.id,
+        gameId: trackGame.id,
+        status: "active",
+        winnerSummary: "",
+        roundState: {
+          promptIndex: 0,
+          trackSongId: "song-2",
+          trackTitle: "Last Last",
+          trackArtist: "Burna Boy",
+          trackSpotifyUrl: "https://open.spotify.com/track/5YbPxJwPfrj7uswNwoF1pJ",
+          trackSpotifyTrackId: "5YbPxJwPfrj7uswNwoF1pJ",
+          trackArtworkUrl: "",
+          trackSubmitterId: other.id,
+          isRevealed: true,
+          responses: { [viewer.id]: other.id },
+        },
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+      },
+    ],
+  });
+
+  assert.equal(revealedDto.activeGame?.revealedAuthorName, other.displayName);
+  assert.equal(revealedDto.activeGame?.tally?.[0]?.count, 1);
+});

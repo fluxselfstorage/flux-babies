@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="36" fill="#0B2118"/>
+  <rect x="14" y="14" width="164" height="164" rx="26" fill="none" stroke="#C8F558" stroke-width="3" stroke-dasharray="8 6"/>
+  <text x="96" y="114" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="68" letter-spacing="-4" fill="#C8F558">FB</text>
+  <text x="96" y="150" text-anchor="middle" font-family="monospace" font-weight="700" font-size="14" letter-spacing="3" fill="#F4F0E6">DEC 23</text>
+</svg>

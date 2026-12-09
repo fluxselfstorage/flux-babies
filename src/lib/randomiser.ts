@@ -1,0 +1,372 @@
+import type {
+  GuestRecord,
+  MafiaRole,
+  PairingMemberRecord,
+  PoolItem,
+  SongSubmissionRecord,
+} from "./types";
+
+export const DEFAULT_TEAM_NAMES = [
+  "Team Agbado",
+  "Team Palm Wine",
+  "Team Soft Life",
+  "Team Ikeja Heat",
+];
+
+export const DEFAULT_TEAM_COLORS = [
+  "#143B2B",
+  "#2B593F",
+  "#1F4E5F",
+  "#5A3E28",
+];
+
+export function normalizeGuestName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+export function normalizeSongKey(artist: string, title: string): string {
+  const clean = (s: string) =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, "")
+      .replace(/\s+/g, " ");
+  return `${clean(artist)}::${clean(title)}`;
+}
+
+export function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export interface BalancedTeamAssignment {
+  teamIndex: number;
+  teamName: string;
+  color: string;
+  members: Array<{
+    guestId: string;
+    isLocked: boolean;
+  }>;
+}
+
+/**
+ * Generates balanced teams strictly from checked-in guests.
+ * Preserves locked assignments (for guests still checked in) and distributes
+ * remaining guests so team sizes differ by at most 1.
+ */
+export function generateBalancedTeams(
+  guests: GuestRecord[],
+  teamCount: number,
+  lockedMap: Map<string, number>, // guestId -> teamIndex (0..teamCount-1)
+  teamNames: string[] = DEFAULT_TEAM_NAMES,
+  teamColors: string[] = DEFAULT_TEAM_COLORS
+): BalancedTeamAssignment[] {
+  const count = Math.max(2, Math.min(4, teamCount));
+  const eligible = guests.filter((g) => Boolean(g.checkedInAt));
+
+  const teams: BalancedTeamAssignment[] = Array.from(
+    { length: count },
+    (_, idx) => ({
+      teamIndex: idx,
+      teamName: teamNames[idx] || DEFAULT_TEAM_NAMES[idx] || `Team ${idx + 1}`,
+      color:
+        teamColors[idx] || DEFAULT_TEAM_COLORS[idx] || "#143B2B",
+      members: [],
+    })
+  );
+
+  if (eligible.length === 0) return teams;
+
+  const eligibleIds = new Set(eligible.map((g) => g.id));
+  const assignedIds = new Set<string>();
+
+  // Place locked guests first
+  for (const [guestId, teamIdx] of lockedMap.entries()) {
+    if (!eligibleIds.has(guestId)) continue;
+    const clampedIdx = Math.max(0, Math.min(count - 1, teamIdx));
+    teams[clampedIdx].members.push({ guestId, isLocked: true });
+    assignedIds.add(guestId);
+  }
+
+  // Distribute unlocked guests into the smallest team each time (with shuffled order)
+  const unlocked = shuffleArray(
+    eligible.filter((g) => !assignedIds.has(g.id))
+  );
+
+  for (const guest of unlocked) {
+    let minSize = Infinity;
+    let candidateIndexes: number[] = [];
+    teams.forEach((team, idx) => {
+      if (team.members.length < minSize) {
+        minSize = team.members.length;
+        candidateIndexes = [idx];
+      } else if (team.members.length === minSize) {
+        candidateIndexes.push(idx);
+      }
+    });
+    const chosenIdx =
+      candidateIndexes[Math.floor(Math.random() * candidateIndexes.length)];
+    teams[chosenIdx].members.push({ guestId: guest.id, isLocked: false });
+  }
+
+  return teams;
+}
+
+export interface GeneratedPairingGroup {
+  groupIndex: number;
+  guestIds: string[];
+}
+
+function buildPastPairSet(pastMembers: PairingMemberRecord[]): Set<string> {
+  const byRoundAndGroup = new Map<string, string[]>();
+  for (const m of pastMembers) {
+    const key = `${m.roundId}:${m.groupIndex}`;
+    const list = byRoundAndGroup.get(key) ?? [];
+    list.push(m.guestId);
+    byRoundAndGroup.set(key, list);
+  }
+  const pairs = new Set<string>();
+  for (const group of byRoundAndGroup.values()) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        const [a, b] = [group[i], group[j]].sort();
+        pairs.add(`${a}|${b}`);
+      }
+    }
+  }
+  return pairs;
+}
+
+function scoreGroupsAgainstHistory(
+  groups: string[][],
+  pastPairs: Set<string>
+): number {
+  let repeats = 0;
+  for (const group of groups) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        const [a, b] = [group[i], group[j]].sort();
+        if (pastPairs.has(`${a}|${b}`)) repeats += 1;
+      }
+    }
+  }
+  return repeats;
+}
+
+/**
+ * Generates random pairs or small groups from checked-in guests,
+ * running randomized trials to minimize repeated pairings from past rounds.
+ */
+export function generateSmartPairings(
+  guests: GuestRecord[],
+  groupSize: number,
+  pastMembers: PairingMemberRecord[]
+): { groups: GeneratedPairingGroup[]; repeatCount: number } {
+  const size = Math.max(2, Math.min(6, groupSize));
+  const eligible = guests.filter((g) => Boolean(g.checkedInAt));
+  if (eligible.length === 0) {
+    return { groups: [], repeatCount: 0 };
+  }
+  if (eligible.length <= size) {
+    return {
+      groups: [{ groupIndex: 0, guestIds: eligible.map((g) => g.id) }],
+      repeatCount: scoreGroupsAgainstHistory(
+        [eligible.map((g) => g.id)],
+        buildPastPairSet(pastMembers)
+      ),
+    };
+  }
+
+  const pastPairs = buildPastPairSet(pastMembers);
+  let bestGroups: string[][] = [];
+  let bestScore = Infinity;
+
+  const trials = 160;
+  for (let t = 0; t < trials; t += 1) {
+    const shuffled = shuffleArray(eligible.map((g) => g.id));
+    const groups: string[][] = [];
+    for (let i = 0; i < shuffled.length; i += size) {
+      groups.push(shuffled.slice(i, i + size));
+    }
+    // Avoid a lone 1-person remainder by folding into previous group
+    if (groups.length > 1 && groups[groups.length - 1].length === 1) {
+      const lone = groups.pop()!;
+      groups[groups.length - 1].push(lone[0]);
+    }
+    const repeats = scoreGroupsAgainstHistory(groups, pastPairs);
+    if (repeats < bestScore) {
+      bestScore = repeats;
+      bestGroups = groups;
+      if (bestScore === 0) break;
+    }
+  }
+
+  return {
+    groups: bestGroups.map((guestIds, idx) => ({
+      groupIndex: idx,
+      guestIds,
+    })),
+    repeatCount: bestScore === Infinity ? 0 : bestScore,
+  };
+}
+
+/**
+ * Assigns unique pool strings (missions or nicknames) as drafts,
+ * preserving locked guests and existing drafts unless forceReroll is true.
+ */
+export function assignUniquePoolDrafts(
+  guests: GuestRecord[],
+  pool: PoolItem[],
+  field: "secretMissionDraft" | "nicknameDraft",
+  forceReroll: boolean
+): Map<string, string> {
+  const activeTexts = pool.filter((p) => p.isActive).map((p) => p.text);
+  const result = new Map<string, string>();
+  const usedTexts = new Set<string>();
+
+  for (const g of guests) {
+    const existing = g[field];
+    if (g.missionLocked || (!forceReroll && existing)) {
+      if (existing) {
+        result.set(g.id, existing);
+        usedTexts.add(existing);
+      }
+    }
+  }
+
+  const available = shuffleArray(
+    activeTexts.filter((text) => !usedTexts.has(text))
+  );
+  const fallbackPool = shuffleArray([...activeTexts]);
+
+  for (const g of guests) {
+    if (result.has(g.id)) continue;
+    const next = available.shift() ?? fallbackPool.shift() ?? "";
+    if (next) {
+      result.set(g.id, next);
+      usedTexts.add(next);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Finds the team ID with the fewest current members (breaking ties by sortOrder)
+ * so a latecomer can be dropped straight in without rerolling anyone else.
+ */
+export function findSmallestTeamId(
+  teams: Array<{ id: string; sortOrder: number }>,
+  members: Array<{ teamId: string }>
+): string | null {
+  if (teams.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const t of teams) counts.set(t.id, 0);
+  for (const m of members) {
+    if (counts.has(m.teamId)) {
+      counts.set(m.teamId, (counts.get(m.teamId) ?? 0) + 1);
+    }
+  }
+
+  const sorted = [...teams].sort((a, b) => {
+    const diff = (counts.get(a.id) ?? 0) - (counts.get(b.id) ?? 0);
+    return diff !== 0 ? diff : a.sortOrder - b.sortOrder;
+  });
+  return sorted[0]?.id ?? null;
+}
+
+/**
+ * Privately assigns Mafia / Werewolf roles across checked-in guests.
+ * Scales Mafia count cleanly with group size (1 Mafia for <6, 2 Mafia for 6-10, 3 for 11+).
+ */
+export function dealMafiaRoles(
+  guests: GuestRecord[]
+): Record<string, MafiaRole> {
+  const checkedIn = guests.filter((g) => Boolean(g.checkedInAt));
+  const pool = checkedIn.length > 0 ? checkedIn : guests;
+  const shuffled = shuffleArray(pool);
+  const roles: Record<string, MafiaRole> = {};
+  if (shuffled.length === 0) return roles;
+
+  const mafiaCount = shuffled.length >= 11 ? 3 : shuffled.length >= 6 ? 2 : 1;
+  shuffled.forEach((guest, idx) => {
+    if (idx < mafiaCount) {
+      roles[guest.id] = "Mafia";
+    } else if (idx === mafiaCount && shuffled.length >= 4) {
+      roles[guest.id] = "Doctor";
+    } else if (idx === mafiaCount + 1 && shuffled.length >= 5) {
+      roles[guest.id] = "Detective";
+    } else {
+      roles[guest.id] = "Villager";
+    }
+  });
+  return roles;
+}
+
+/**
+ * Picks an anonymous RSVP Secret Ammo (funFact) from checked-in guests
+ * (falling back to any guest with a funFact if needed).
+ */
+export function pickWhoSaidItFact(
+  guests: GuestRecord[],
+  excludeAuthorId?: string
+): { authorId: string; quote: string } | null {
+  const checkedInWithFact = guests.filter(
+    (g) => Boolean(g.checkedInAt) && g.funFact.trim().length > 0
+  );
+  const anyWithFact = guests.filter((g) => g.funFact.trim().length > 0);
+  const basePool = checkedInWithFact.length > 0 ? checkedInWithFact : anyWithFact;
+  if (basePool.length === 0) return null;
+
+  const filtered =
+    basePool.length > 1 && excludeAuthorId
+      ? basePool.filter((g) => g.id !== excludeAuthorId)
+      : basePool;
+  const chosen = shuffleArray(filtered)[0];
+  return chosen ? { authorId: chosen.id, quote: chosen.funFact.trim() } : null;
+}
+
+/**
+ * Picks an approved song from the crew's secret submissions for "Who Dropped This Track?",
+ * avoiding repeating the exact previous track when possible.
+ */
+export function pickWhoDroppedTrack(
+  songs: SongSubmissionRecord[],
+  excludeSongId?: string
+): {
+  songId: string;
+  title: string;
+  artist: string;
+  spotifyUrl: string;
+  spotifyTrackId: string;
+  artworkUrl: string;
+  submitterGuestId: string;
+} | null {
+  const approved = songs.filter((s) => s.status === "approved");
+  if (approved.length === 0) return null;
+
+  const filtered =
+    approved.length > 1 && excludeSongId
+      ? approved.filter((s) => s.id !== excludeSongId)
+      : approved;
+  const chosen = shuffleArray(filtered)[0];
+  if (!chosen) return null;
+
+  return {
+    songId: chosen.id,
+    title: chosen.title,
+    artist: chosen.artist,
+    spotifyUrl: chosen.spotifyUrl,
+    spotifyTrackId: chosen.spotifyTrackId ?? "",
+    artworkUrl: chosen.artworkUrl ?? "",
+    submitterGuestId: chosen.guestId,
+  };
+}

@@ -1,0 +1,828 @@
+import type {
+  ActiveGamePublicDTO,
+  Announcement,
+  AwardAdminDTO,
+  AwardPublicDTO,
+  AwardRecord,
+  AwardVoteRecord,
+  EventConfig,
+  EventStage,
+  GamePublicDTO,
+  GameRecord,
+  GameScoreAdminDTO,
+  GameScoreRecord,
+  GameSessionRecord,
+  GuestAdminDTO,
+  GuestDashboardDTO,
+  GuestPublicDTO,
+  GuestRecord,
+  GuestSelfDTO,
+  LeaderboardDTO,
+  PairingRoundDTO,
+  ParkQuoteAdminDTO,
+  ParkQuotePublicDTO,
+  ParkQuoteRecord,
+  PollAdminDTO,
+  PollOptionRecord,
+  PollPublicDTO,
+  PollRecord,
+  PollVoteRecord,
+  PublicEventOverviewDTO,
+  SongAdminDTO,
+  SongPublicDTO,
+  SongSubmissionRecord,
+  SurprisePublicDTO,
+  SurpriseRecord,
+  TeamWithMembersDTO,
+} from "../types";
+import { normalizeGuestName } from "../randomiser";
+
+export function toGuestPublicDTO(
+  guest: GuestRecord,
+  activeStageKey: EventConfig["activeStageKey"]
+): GuestPublicDTO {
+  const showNickname =
+    Boolean(guest.checkedInAt) && activeStageKey !== "before_arrival";
+  return {
+    id: guest.id,
+    displayName: guest.displayName,
+    rsvpStatus: guest.rsvpStatus,
+    checkedInAt: guest.checkedInAt,
+    nickname: showNickname ? guest.nickname : "",
+  };
+}
+
+export function toGuestSelfDTO(
+  guest: GuestRecord,
+  activeStageKey: EventConfig["activeStageKey"],
+  passNumber: number
+): GuestSelfDTO {
+  const missionsUnlocked =
+    Boolean(guest.checkedInAt) && activeStageKey !== "before_arrival";
+  return {
+    id: guest.id,
+    passNumber,
+    displayName: guest.displayName,
+    rsvpStatus: guest.rsvpStatus,
+    funFact: guest.funFact,
+    checkedInAt: guest.checkedInAt,
+    nickname: missionsUnlocked ? guest.nickname : "",
+    secretMission: missionsUnlocked ? guest.secretMission : "",
+    missionCompleted: guest.missionCompleted,
+    missionsUnlocked,
+  };
+}
+
+export function toGuestAdminDTO(
+  guest: GuestRecord,
+  allGuests: GuestRecord[]
+): GuestAdminDTO {
+  const duplicateCount = allGuests.filter(
+    (other) =>
+      other.id !== guest.id &&
+      (other.normalizedName === guest.normalizedName ||
+        other.normalizedName.includes(guest.normalizedName) ||
+        guest.normalizedName.includes(other.normalizedName))
+  ).length;
+
+  return {
+    id: guest.id,
+    eventId: guest.eventId,
+    displayName: guest.displayName,
+    normalizedName: guest.normalizedName || normalizeGuestName(guest.displayName),
+    inviteCode: guest.inviteCode,
+    rsvpStatus: guest.rsvpStatus,
+    dietaryNote: guest.dietaryNote,
+    funFact: guest.funFact,
+    contributionStatus: guest.contributionStatus,
+    contributionAmount: guest.contributionAmount,
+    contributionNote: guest.contributionNote,
+    checkedInAt: guest.checkedInAt,
+    nickname: guest.nickname,
+    nicknameDraft: guest.nicknameDraft,
+    secretMission: guest.secretMission,
+    secretMissionDraft: guest.secretMissionDraft,
+    missionLocked: guest.missionLocked,
+    missionCompleted: guest.missionCompleted,
+    sessionVersion: guest.sessionVersion,
+    createdAt: guest.createdAt,
+    isPotentialDuplicate: duplicateCount > 0,
+  };
+}
+
+export function buildParkQuoteAdminDTOs(
+  quotes: ParkQuoteRecord[],
+  guestsById: Map<string, GuestRecord>
+): ParkQuoteAdminDTO[] {
+  return [...quotes]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((q) => ({
+      id: q.id,
+      quoteText: q.quoteText,
+      saidBy: q.saidBy,
+      submittedByName: guestsById.get(q.submittedByGuestId)?.displayName ?? "Guest",
+      isHidden: q.isHidden,
+      createdAt: q.createdAt,
+    }));
+}
+
+export function buildParkQuotePublicDTOs(
+  quotes: ParkQuoteRecord[],
+  guestsById: Map<string, GuestRecord>
+): ParkQuotePublicDTO[] {
+  return [...quotes]
+    .filter((q) => !q.isHidden)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((q) => ({
+      id: q.id,
+      quoteText: q.quoteText,
+      saidBy: q.saidBy,
+      submittedByName: guestsById.get(q.submittedByGuestId)?.displayName ?? "Guest",
+      createdAt: q.createdAt,
+    }));
+}
+
+export function toSurprisePublicDTO(
+  surprise: SurpriseRecord | null,
+  currentGuestId: string,
+  guestsById: Map<string, GuestRecord>
+): SurprisePublicDTO | null {
+  if (!surprise || surprise.status !== "active") return null;
+  const targetGuestNames = surprise.targetGuestIds
+    .map((id) => guestsById.get(id)?.displayName)
+    .filter((n): n is string => Boolean(n));
+
+  const isForCurrentGuest =
+    surprise.targetType === "all" ||
+    surprise.targetGuestIds.includes(currentGuestId);
+
+  return {
+    id: surprise.id,
+    title: surprise.title,
+    prompt: surprise.prompt,
+    category: surprise.category,
+    targetType: surprise.targetType,
+    targetGuestNames,
+    isForCurrentGuest,
+    triggeredAt: surprise.triggeredAt,
+  };
+}
+
+export function buildSongPublicDTOs(
+  songs: SongSubmissionRecord[],
+  currentGuestId: string
+): SongPublicDTO[] {
+  return songs.map((s) => ({
+    id: s.id,
+    title: s.title,
+    artist: s.artist,
+    spotifyUrl: s.spotifyUrl,
+    spotifyTrackId: s.spotifyTrackId ?? "",
+    artworkUrl: s.artworkUrl ?? "",
+    category: s.category,
+    status: s.status,
+    isMine: s.guestId === currentGuestId,
+    createdAt: s.createdAt,
+  }));
+}
+
+export function buildSongAdminDTOs(
+  songs: SongSubmissionRecord[],
+  guestsById: Map<string, GuestRecord>
+): SongAdminDTO[] {
+  return songs.map((s) => ({
+    id: s.id,
+    title: s.title,
+    artist: s.artist,
+    spotifyUrl: s.spotifyUrl,
+    spotifyTrackId: s.spotifyTrackId ?? "",
+    artworkUrl: s.artworkUrl ?? "",
+    category: s.category,
+    status: s.status,
+    submittedByGuestId: s.guestId,
+    submittedByName: guestsById.get(s.guestId)?.displayName ?? "Guest",
+    createdAt: s.createdAt,
+  }));
+}
+
+export function buildLeaderboardDTO(
+  teams: TeamWithMembersDTO[],
+  guests: GuestRecord[],
+  scores: GameScoreRecord[],
+  visible: boolean,
+  activeStageKey: EventConfig["activeStageKey"]
+): LeaderboardDTO {
+  if (!visible) {
+    return { visible: false, teams: [], individuals: [] };
+  }
+
+  const teamPoints = new Map<string, number>();
+  const guestPoints = new Map<string, number>();
+
+  for (const t of teams) teamPoints.set(t.id, 0);
+  for (const g of guests) guestPoints.set(g.id, 0);
+
+  for (const s of scores) {
+    if (s.teamId) {
+      teamPoints.set(s.teamId, (teamPoints.get(s.teamId) ?? 0) + s.points);
+    }
+    if (s.guestId) {
+      guestPoints.set(s.guestId, (guestPoints.get(s.guestId) ?? 0) + s.points);
+    }
+  }
+
+  const teamRows = teams
+    .map((t) => ({
+      teamId: t.id,
+      name: t.name,
+      color: t.color,
+      points: teamPoints.get(t.id) ?? 0,
+    }))
+    .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+
+  const individualRows = guests
+    .map((g) => ({
+      guestId: g.id,
+      displayName: g.displayName,
+      nickname:
+        Boolean(g.checkedInAt) && activeStageKey !== "before_arrival"
+          ? g.nickname
+          : "",
+      points: guestPoints.get(g.id) ?? 0,
+    }))
+    .filter((i) => i.points > 0)
+    .sort((a, b) => b.points - a.points || a.displayName.localeCompare(b.displayName));
+
+  return {
+    visible: true,
+    teams: teamRows,
+    individuals: individualRows,
+  };
+}
+
+export function buildGameScoreAdminDTOs(
+  scores: GameScoreRecord[],
+  teams: TeamWithMembersDTO[],
+  guestsById: Map<string, GuestRecord>
+): GameScoreAdminDTO[] {
+  const teamsById = new Map(teams.map((t) => [t.id, t]));
+  return [...scores]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((s) => ({
+      id: s.id,
+      targetType: s.teamId ? "team" : "guest",
+      targetName: s.teamId
+        ? teamsById.get(s.teamId)?.name ?? "Team"
+        : s.guestId
+        ? guestsById.get(s.guestId)?.displayName ?? "Guest"
+        : "Unknown",
+      points: s.points,
+      note: s.note,
+      createdAt: s.createdAt,
+    }));
+}
+
+export function buildPollAdminDTOs(
+  polls: PollRecord[],
+  options: PollOptionRecord[],
+  votes: PollVoteRecord[]
+): PollAdminDTO[] {
+  const counts = new Map<string, number>();
+  for (const v of votes) {
+    counts.set(v.optionId, (counts.get(v.optionId) ?? 0) + 1);
+  }
+  return [...polls]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((p) => {
+      const pOpts = options
+        .filter((o) => o.pollId === p.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((o) => ({
+          id: o.id,
+          label: o.label,
+          voteCount: counts.get(o.id) ?? 0,
+        }));
+      const totalVotes = pOpts.reduce((acc, o) => acc + o.voteCount, 0);
+      return {
+        id: p.id,
+        question: p.question,
+        status: p.status,
+        hideResultsUntilClosed: p.hideResultsUntilClosed,
+        resultsRevealed: p.resultsRevealed,
+        totalVotes,
+        createdAt: p.createdAt,
+        options: pOpts,
+      };
+    });
+}
+
+export function buildPollPublicDTOs(
+  polls: PollRecord[],
+  options: PollOptionRecord[],
+  votes: PollVoteRecord[],
+  currentGuestId: string
+): PollPublicDTO[] {
+  const counts = new Map<string, number>();
+  const myChoiceByPoll = new Map<string, string>();
+  const totalByPoll = new Map<string, number>();
+
+  for (const v of votes) {
+    counts.set(v.optionId, (counts.get(v.optionId) ?? 0) + 1);
+    totalByPoll.set(v.pollId, (totalByPoll.get(v.pollId) ?? 0) + 1);
+    if (v.guestId === currentGuestId) {
+      myChoiceByPoll.set(v.pollId, v.optionId);
+    }
+  }
+
+  return [...polls]
+    .filter((p) => p.status === "open" || p.status === "closed")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((p) => {
+      const resultsVisible =
+        p.resultsRevealed || (!p.hideResultsUntilClosed && p.status === "closed");
+      const pOpts = options
+        .filter((o) => o.pollId === p.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((o) => ({
+          id: o.id,
+          label: o.label,
+          ...(resultsVisible ? { voteCount: counts.get(o.id) ?? 0 } : {}),
+        }));
+
+      return {
+        id: p.id,
+        question: p.question,
+        status: p.status as "open" | "closed",
+        resultsVisible,
+        myOptionId: myChoiceByPoll.get(p.id) ?? null,
+        totalVotes: totalByPoll.get(p.id) ?? 0,
+        options: pOpts,
+      };
+    });
+}
+
+export function buildAwardAdminDTOs(
+  awards: AwardRecord[],
+  awardVotes: AwardVoteRecord[],
+  guestsById: Map<string, GuestRecord>
+): AwardAdminDTO[] {
+  return [...awards]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((a) => {
+      const votesForAward = awardVotes.filter((v) => v.awardId === a.id);
+      const tally = new Map<string, number>();
+      for (const v of votesForAward) {
+        tally.set(v.nomineeGuestId, (tally.get(v.nomineeGuestId) ?? 0) + 1);
+      }
+      const topNominees = [...tally.entries()]
+        .map(([guestId, votes]) => ({
+          guestId,
+          displayName: guestsById.get(guestId)?.displayName ?? "Guest",
+          votes,
+        }))
+        .sort((x, y) => y.votes - x.votes);
+
+      return {
+        id: a.id,
+        title: a.title,
+        description: a.description,
+        winnerGuestId: a.winnerGuestId,
+        winnerName: a.winnerGuestId
+          ? guestsById.get(a.winnerGuestId)?.displayName ?? null
+          : null,
+        isRevealed: a.isRevealed,
+        sortOrder: a.sortOrder,
+        totalVotes: votesForAward.length,
+        topNominees,
+      };
+    });
+}
+
+export function buildAwardPublicDTOs(
+  awards: AwardRecord[],
+  awardVotes: AwardVoteRecord[],
+  guestsById: Map<string, GuestRecord>,
+  currentGuestId: string
+): AwardPublicDTO[] {
+  const myNomineeByAward = new Map<string, string>();
+  for (const v of awardVotes) {
+    if (v.voterGuestId === currentGuestId) {
+      myNomineeByAward.set(v.awardId, v.nomineeGuestId);
+    }
+  }
+
+  return [...awards]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((a) => ({
+      id: a.id,
+      title: a.title,
+      description: a.description,
+      isRevealed: a.isRevealed,
+      winnerName:
+        a.isRevealed && a.winnerGuestId
+          ? guestsById.get(a.winnerGuestId)?.displayName ?? null
+          : null,
+      myNomineeGuestId: myNomineeByAward.get(a.id) ?? null,
+      sortOrder: a.sortOrder,
+    }));
+}
+
+function toGamePublicDTO(
+  game: GameRecord,
+  includeSpicyPrompts: boolean
+): GamePublicDTO {
+  const filteredPrompts = game.prompts
+    .filter((p) => includeSpicyPrompts || p.tag !== "spicy")
+    .map((p) => ({
+      id: p.id,
+      text: p.text,
+      optionA: p.optionA,
+      optionB: p.optionB,
+      tag: p.tag,
+    }));
+
+  return {
+    id: game.id,
+    slug: game.slug,
+    name: game.name,
+    category: game.category,
+    engineType: game.engineType,
+    vibeTag: game.vibeTag,
+    description: game.description,
+    format: game.format,
+    phoneInvolvement: game.phoneInvolvement,
+    participantCount: game.participantCount,
+    durationMinutes: game.durationMinutes,
+    instructions: game.instructions,
+    scoringRules: game.scoringRules,
+    prompts: filteredPrompts,
+  };
+}
+
+export function sanitizeActiveGameDTO(params: {
+  session: GameSessionRecord | null;
+  game: GameRecord | null;
+  includeSpicyPrompts: boolean;
+  guestsById: Map<string, GuestRecord>;
+  currentGuestId: string;
+}): ActiveGamePublicDTO | null {
+  const { session, game, includeSpicyPrompts, guestsById, currentGuestId } =
+    params;
+  if (!session || !game || session.status !== "active") return null;
+
+  const publicGame = toGamePublicDTO(game, includeSpicyPrompts);
+  const rs = session.roundState;
+  const prompts = publicGame.prompts;
+  const safeIdx =
+    prompts.length > 0
+      ? Math.max(0, Math.min(prompts.length - 1, rs.promptIndex ?? 0))
+      : 0;
+  const basePrompt = prompts[safeIdx] ?? null;
+
+  let currentPrompt = basePrompt
+    ? {
+        ...basePrompt,
+        text: rs.customPromptText || basePrompt.text,
+        optionA: rs.customOptionA || basePrompt.optionA,
+        optionB: rs.customOptionB || basePrompt.optionB,
+      }
+    : null;
+
+  if (game.slug === "who_said_it" && rs.whoSaidItQuote) {
+    currentPrompt = {
+      id: `wsi-${safeIdx}`,
+      text: rs.whoSaidItQuote,
+      optionA: undefined,
+      optionB: undefined,
+      tag: "connection",
+    };
+  }
+
+  const responses = rs.responses ?? {};
+  const isRevealed = Boolean(rs.isRevealed);
+  const myChoice = responses[currentGuestId] ?? null;
+  const totalResponses = Object.keys(responses).length;
+
+  let tally: ActiveGamePublicDTO["tally"];
+  if (isRevealed) {
+    const counts = new Map<string, number>();
+    for (const val of Object.values(responses)) {
+      counts.set(val, (counts.get(val) ?? 0) + 1);
+    }
+    if (game.slug === "would_you_rather" && currentPrompt) {
+      tally = [
+        {
+          key: "A",
+          label: currentPrompt.optionA ?? "Option A",
+          count: counts.get("A") ?? 0,
+        },
+        {
+          key: "B",
+          label: currentPrompt.optionB ?? "Option B",
+          count: counts.get("B") ?? 0,
+        },
+      ];
+    } else if (game.slug === "two_truths") {
+      tally = ["1", "2", "3"].map((n) => ({
+        key: n,
+        label: `Statement #${n}`,
+        count: counts.get(n) ?? 0,
+      }));
+    } else {
+      tally = [...counts.entries()]
+        .map(([guestId, count]) => ({
+          key: guestId,
+          label: guestsById.get(guestId)?.displayName ?? guestId,
+          count,
+        }))
+        .sort((a, b) => b.count - a.count);
+    }
+  }
+
+  const currentTrack =
+    game.slug === "who_dropped_track" && rs.trackTitle
+      ? {
+          title: rs.trackTitle,
+          artist: rs.trackArtist ?? "",
+          spotifyUrl: rs.trackSpotifyUrl ?? "",
+          spotifyTrackId: rs.trackSpotifyTrackId ?? "",
+          artworkUrl: rs.trackArtworkUrl ?? "",
+        }
+      : null;
+
+  const revealedAuthorName =
+    isRevealed && game.slug === "who_said_it"
+      ? rs.whoSaidItAuthorId
+        ? guestsById.get(rs.whoSaidItAuthorId)?.displayName ?? null
+        : null
+      : isRevealed && game.slug === "who_dropped_track"
+      ? rs.trackSubmitterId
+        ? guestsById.get(rs.trackSubmitterId)?.displayName ?? null
+        : null
+      : undefined;
+
+  return {
+    sessionId: session.id,
+    game: publicGame,
+    status: "active",
+    promptIndex: safeIdx,
+    totalPrompts: prompts.length,
+    currentPrompt,
+    ...(currentTrack ? { currentTrack } : {}),
+    spotlightGuestId: rs.spotlightGuestId ?? null,
+    spotlightGuestName: rs.spotlightGuestId
+      ? guestsById.get(rs.spotlightGuestId)?.displayName ?? null
+      : null,
+    isRevealed,
+    myChoice,
+    totalResponses,
+    ...(isRevealed ? { tally } : {}),
+    ...(revealedAuthorName !== undefined ? { revealedAuthorName } : {}),
+    ...(isRevealed && rs.correctChoice
+      ? { revealedCorrectChoice: rs.correctChoice }
+      : {}),
+    ...(game.slug === "mafia"
+      ? { mySecretRole: rs.rolesByGuestId?.[currentGuestId] ?? null }
+      : {}),
+  };
+}
+
+export function sanitizePublicOverview(
+  mode: "demo" | "supabase",
+  event: EventConfig,
+  stages: EventStage[],
+  guests: GuestRecord[]
+): PublicEventOverviewDTO {
+  const sortedStages = [...stages].sort((a, b) => a.sortOrder - b.sortOrder);
+  const activeStage =
+    sortedStages.find((s) => s.stageKey === event.activeStageKey) ??
+    sortedStages[0];
+
+  return {
+    mode,
+    event: {
+      id: event.id,
+      name: event.name,
+      tagline: event.tagline,
+      eventDate: event.eventDate,
+      venueName: event.venueName,
+      venueAddress: event.venueAddress,
+      venueMapsUrl: event.venueMapsUrl,
+      dressCode: event.dressCode,
+      activeStageKey: event.activeStageKey,
+      checkInOpen: event.checkInOpen,
+    },
+    activeStage,
+    checkedInCount: guests.filter((g) => Boolean(g.checkedInAt)).length,
+    totalGuestsCount: guests.length,
+    guests: guests
+      .slice()
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .map((g) => ({
+        id: g.id,
+        displayName: g.displayName,
+        checkedIn: Boolean(g.checkedInAt),
+      })),
+  };
+}
+
+export function sanitizeGuestDashboard(params: {
+  mode: "demo" | "supabase";
+  event: EventConfig;
+  stages: EventStage[];
+  currentGuest: GuestRecord;
+  allGuests: GuestRecord[];
+  announcements: Announcement[];
+  teams: TeamWithMembersDTO[];
+  pairingRounds: PairingRoundDTO[];
+  surprises: SurpriseRecord[];
+  songs: SongSubmissionRecord[];
+  songVotes?: unknown[];
+  parkQuotes?: ParkQuoteRecord[];
+  games?: GameRecord[];
+  gameSessions?: GameSessionRecord[];
+  gameScores?: GameScoreRecord[];
+  polls?: PollRecord[];
+  pollOptions?: PollOptionRecord[];
+  pollVotes?: PollVoteRecord[];
+  awards?: AwardRecord[];
+  awardVotes?: AwardVoteRecord[];
+}): GuestDashboardDTO {
+  const {
+    mode,
+    event,
+    stages,
+    currentGuest,
+    allGuests,
+    announcements,
+    teams,
+    pairingRounds,
+    surprises,
+    songs,
+    parkQuotes = [],
+    games = [],
+    gameSessions = [],
+    gameScores = [],
+    polls = [],
+    pollOptions = [],
+    pollVotes = [],
+    awards = [],
+    awardVotes = [],
+  } = params;
+
+  const sortedStages = [...stages].sort((a, b) => a.sortOrder - b.sortOrder);
+  const activeIdx = sortedStages.findIndex(
+    (s) => s.stageKey === event.activeStageKey
+  );
+  const activeStage = sortedStages[activeIdx >= 0 ? activeIdx : 0];
+  const nextStage =
+    activeIdx >= 0 && activeIdx + 1 < sortedStages.length
+      ? sortedStages[activeIdx + 1]
+      : null;
+
+  const passSorted = [...allGuests].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+  );
+  const passNumber = Math.max(
+    1,
+    passSorted.findIndex((g) => g.id === currentGuest.id) + 1
+  );
+
+  const guestsById = new Map(allGuests.map((g) => [g.id, g]));
+
+  // Strictly filter out unrevealed teams & pairings server-side
+  const revealedTeams = teams
+    .filter((t) => t.isRevealed)
+    .map((t) => ({
+      ...t,
+      members: t.members.map((m) => ({
+        ...m,
+        nickname:
+          event.activeStageKey !== "before_arrival" ? m.nickname : "",
+      })),
+    }));
+
+  const teamRevealKey =
+    revealedTeams.length > 0
+      ? revealedTeams
+          .map(
+            (t) =>
+              `${t.id}:${t.members
+                .map((m) => m.guestId)
+                .sort()
+                .join(",")}`
+          )
+          .join("|")
+      : "";
+
+  const revealedPairingRound =
+    pairingRounds
+      .filter((r) => r.isRevealed)
+      .sort((a, b) => b.roundNumber - a.roundNumber)[0] ?? null;
+
+  const activeSurpriseRaw =
+    surprises.find((s) => s.status === "active") ?? null;
+
+  const approvedSongs = buildSongPublicDTOs(
+    songs.filter((s) => s.status === "approved"),
+    currentGuest.id
+  );
+
+  const myRawSubmissions = songs.filter((s) => s.guestId === currentGuest.id);
+  const mySubmissions = buildSongPublicDTOs(myRawSubmissions, currentGuest.id);
+  const activeSubmittedCount = myRawSubmissions.filter(
+    (s) => s.status !== "rejected"
+  ).length;
+
+  const activeSession =
+    gameSessions.find((s) => s.status === "active") ?? null;
+  const activeGameRecord = activeSession
+    ? games.find((g) => g.id === activeSession.gameId) ?? null
+    : null;
+
+  return {
+    mode,
+    event: {
+      id: event.id,
+      name: event.name,
+      tagline: event.tagline,
+      eventDate: event.eventDate,
+      venueName: event.venueName,
+      venueAddress: event.venueAddress,
+      venueMapsUrl: event.venueMapsUrl,
+      parkSpotNote: event.parkSpotNote,
+      parkSpotMapUrl: event.parkSpotMapUrl,
+      bringChecklist: event.bringChecklist,
+      sharedAlbumUrl: event.sharedAlbumUrl,
+      activeStageKey: event.activeStageKey,
+      checkInOpen: event.checkInOpen,
+      includeSpicyPrompts: event.includeSpicyPrompts,
+      leaderboardVisible: event.leaderboardVisible,
+      awardsVotingOpen: event.awardsVotingOpen,
+      screenDownActive: event.screenDownActive,
+      screenDownTitle: event.screenDownTitle,
+      screenDownInstructions: event.screenDownInstructions,
+      screenDownStartedAt: event.screenDownStartedAt,
+      playlistSubmissionsOpen: event.playlistSubmissionsOpen,
+      maxSongsPerGuest: event.maxSongsPerGuest,
+      spotifyPlaylistUrl: event.spotifyPlaylistUrl,
+      dressCode: event.dressCode,
+      contributionBankName: event.contributionBankName,
+      contributionAccountNumber: event.contributionAccountNumber,
+      contributionAccountName: event.contributionAccountName,
+      contributionAmountNote: event.contributionAmountNote,
+    },
+    stages: sortedStages,
+    activeStage,
+    nextStage,
+    self: toGuestSelfDTO(currentGuest, event.activeStageKey, passNumber),
+    announcements: [...announcements].sort(
+      (a, b) =>
+        Number(b.isPinned) - Number(a.isPinned) ||
+        b.createdAt.localeCompare(a.createdAt)
+    ),
+    activeSurprise: toSurprisePublicDTO(
+      activeSurpriseRaw,
+      currentGuest.id,
+      guestsById
+    ),
+    attendees: allGuests
+      .slice()
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .map((g) => toGuestPublicDTO(g, event.activeStageKey)),
+    revealedTeams,
+    teamRevealKey,
+    revealedPairingRound,
+    parkQuotes: buildParkQuotePublicDTOs(parkQuotes, guestsById),
+    gamesLibrary: games.map((g) =>
+      toGamePublicDTO(g, event.includeSpicyPrompts)
+    ),
+    activeGame: sanitizeActiveGameDTO({
+      session: activeSession,
+      game: activeGameRecord,
+      includeSpicyPrompts: event.includeSpicyPrompts,
+      guestsById,
+      currentGuestId: currentGuest.id,
+    }),
+    polls: buildPollPublicDTOs(polls, pollOptions, pollVotes, currentGuest.id),
+    leaderboard: buildLeaderboardDTO(
+      revealedTeams,
+      allGuests,
+      gameScores,
+      event.leaderboardVisible,
+      event.activeStageKey
+    ),
+    awards: buildAwardPublicDTOs(
+      awards,
+      awardVotes,
+      guestsById,
+      currentGuest.id
+    ),
+    playlist: {
+      approvedSongs,
+      mySubmissions,
+      remainingQuota: Math.max(0, event.maxSongsPerGuest - activeSubmittedCount),
+    },
+    syncedAt: new Date().toISOString(),
+  };
+}
