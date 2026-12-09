@@ -101,7 +101,7 @@ export function GamesRunnerPanel({
         >
           <span className="inline-flex items-center gap-2">
             <Flame className="h-4 w-4" />
-            Include Mildly Spicy Prompts (HR-Safe)
+            Include Spicy Questions
           </span>
           <span className="font-mono uppercase">
             {data.event.includeSpicyPrompts ? "ON" : "OFF"}
@@ -185,7 +185,7 @@ export function GamesRunnerPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-[11px] text-[#BEF264] uppercase">
                 {activeGame.slug === "who_said_it"
-                  ? "RSVP SECRET AMMO PROMPT"
+                  ? "SECRET RSVP FUN FACT"
                   : activeGame.slug === "who_dropped_track"
                   ? "SECRET SPOTIFY DROP MYSTERY"
                   : `PROMPT ${promptIdx + 1} OF ${Math.max(
@@ -476,7 +476,7 @@ export function GamesRunnerPanel({
           <Gamepad2 className="h-5 w-5 text-[#143B2B]" />
           <div>
             <h2 className="font-display text-xl font-extrabold">
-              Curated Game Library ({data.games.length}) — 70% Chaos / 30% Connection
+              Picnic Games ({data.games.length})
             </h2>
             <p className="text-xs text-[#4B5563]">
               Launch any game live onto guest phones or run offline with

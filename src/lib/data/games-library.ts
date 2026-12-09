@@ -63,7 +63,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     engineType: "digital_assisted",
     vibeTag: "connection",
     description:
-      "Pulls directly from the private Secret Ammo facts you dropped during RSVP. Guess the author before we expose them!",
+      "Pulls from the secret fun facts everyone dropped during RSVP. Guess who wrote each one before we reveal the author.",
     format: "group",
     phoneInvolvement: "medium",
     participantCount: "All checked-in guests",
@@ -75,7 +75,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     prompts: [
       {
         id: "wsi-fallback-1",
-        text: "Prompt queue loads directly from guests' private RSVP Secret Ammo entries.",
+        text: "Prompts load from everyone's secret RSVP fun facts.",
         tag: "connection",
       },
     ],
@@ -174,7 +174,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
       },
       {
         id: "wyr-8",
-        text: "Table exposure (HR-safe spice):",
+        text: "Phone exposure:",
         optionA: "Last 5 voice notes played on the picnic speaker",
         optionB: "Last 10 Google searches read out loud",
         tag: "spicy",
@@ -291,7 +291,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     engineType: "offline",
     vibeTag: "connection",
     description:
-      "Pairs two people who don't talk every day with one thoughtful, zero-cringe prompt + a 5-minute Screen-Down walk.",
+      "Pairs two people who don't talk every day with one real conversation question and a 5-minute phones-down chat.",
     format: "group",
     phoneInvolvement: "low",
     participantCount: "Random pairs (via Pair Generator)",
@@ -325,7 +325,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     participantCount: "Teams",
     durationMinutes: 20,
     instructions:
-      "Speaker plays 5 seconds of a track from the Flux Babies Setlist. First squad member to raise a hand & name Artist + Title (or sing the next line) takes the point.",
+      "Speaker plays 5 seconds of a track from the Flux Babies Playlist. First squad member to raise a hand & name Artist + Title (or sing the next line) takes the point.",
     scoringRules: "+10 pts for Artist & Title; +5 bonus pts if your team harmonizes the chorus.",
     requiredMaterials: "Bluetooth speaker + Flux Babies Playlist",
     prompts: [

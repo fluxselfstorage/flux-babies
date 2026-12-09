@@ -249,7 +249,7 @@ export function PlaylistModPanel({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-lg font-extrabold">
-              Approved Secret Setlist ({approvedSongs.length})
+              Approved Secret Playlist ({approvedSongs.length})
             </h3>
             <p className="text-xs text-[#4B5563]">
               Guests never see who dropped these—use them live in{" "}

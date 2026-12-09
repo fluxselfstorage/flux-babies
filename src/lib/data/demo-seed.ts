@@ -84,7 +84,8 @@ export function createDemoSeedState(): DemoState {
     id: EVENT_ID,
     slug: "flux-babies-2026",
     name: "Flux Babies",
-    tagline: "No committees. No hijacking admin. Just vibes.",
+    tagline:
+      "Our end-of-year picnic at Ndubuisi Kanu Park — good food, secret playlist, games, and zero stress.",
     eventDate: "2026-12-23T12:00:00+01:00",
     venueName: "Ndubuisi Kanu Park",
     venueAddress: "Alausa, Ikeja, Lagos",

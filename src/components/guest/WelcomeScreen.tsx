@@ -3,12 +3,32 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { KeyRound, Search, Shirt, Users, X } from "lucide-react";
+import { KeyRound, Search, Users, X } from "lucide-react";
 import type { PublicEventOverviewDTO } from "@/lib/types";
 import { CountdownCard } from "@/components/guest/CountdownCard";
 
 const MARQUEE_TEXT =
-  "DEC 23 · NDUBUISI KANU PARK · IKEJA · NO COMMITTEES · JUST VIBES · ";
+  "FLUX BABIES PICNIC · DEC 23 · NDUBUISI KANU PARK · PIZZA & SMALL CHOPS · SECRET PLAYLIST · GAMES · ";
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    num: "1",
+    title: "RSVP + drop 1 secret fun fact",
+    detail: "Used anonymously for Who Said It? at the park.",
+  },
+  {
+    num: "2",
+    title: "Drop 3 secret Spotify songs",
+    detail:
+      "Nobody sees who picked what — we guess who sent each track at the picnic.",
+  },
+  {
+    num: "3",
+    title: "Pull up on Dec 23",
+    detail:
+      "Scan the park QR to unlock your secret mission, random teams, games & awards.",
+  },
+];
 
 export function WelcomeScreen({
   initialOverview,
@@ -73,53 +93,57 @@ export function WelcomeScreen({
   }
 
   return (
-    <div className="min-h-screen forest-grain text-[#F4F0E6] flex flex-col">
-      {/* Continuous Kinetic Editorial Marquee Strip */}
-      <div className="border-b border-[#C8F558]/25 bg-[#071610] py-2 overflow-hidden">
-        <div className="animate-editorial-marquee font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-[#C8F558]">
-          <span className="whitespace-nowrap pr-4">{MARQUEE_TEXT.repeat(3)}</span>
+    <div className="min-h-screen bg-[#F7F5EE] text-[#0E2A1F] flex flex-col">
+      {/* Continuous Kinetic Marquee Strip */}
+      <div className="bg-[#0E2A1F] border-b border-[#0E2A1F]/15 py-2 overflow-hidden">
+        <div className="animate-editorial-marquee font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#C8F558]">
+          <span className="whitespace-nowrap pr-4">
+            {MARQUEE_TEXT.repeat(3)}
+          </span>
           <span className="whitespace-nowrap pr-4" aria-hidden="true">
             {MARQUEE_TEXT.repeat(3)}
           </span>
         </div>
       </div>
 
-      <main className="mx-auto w-full max-w-[440px] flex-1 flex flex-col justify-between px-5 pt-6 pb-9 gap-6">
+      <main className="mx-auto w-full max-w-[440px] flex-1 flex flex-col justify-between px-5 pt-6 pb-9 gap-5">
         <div className="space-y-4">
-          {/* Editorial Zine Header Bar */}
+          {/* Top Header Bar */}
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="flex items-center justify-between border-b border-white/15 pb-3 font-mono text-[10px] uppercase tracking-[0.2em]"
+            className="flex items-center justify-between border-b border-[#0E2A1F]/12 pb-3 font-mono text-[10px] uppercase tracking-[0.18em]"
           >
-            <span className="text-[#C8F558] font-bold">
-              ISSUE 01 // IKEJA PICNIC
-            </span>
-            <span className="text-[#F4F0E6]/75 tabular-nums">
+            <span className="font-bold text-[#143B2B]">DEC 23 · IKEJA</span>
+            <span className="rounded-full bg-[#C8F558] px-2.5 py-0.5 font-bold text-[#0E2A1F] tabular-nums">
               {initialOverview.checkedInCount}/{initialOverview.totalGuestsCount}{" "}
               AT PARK
             </span>
           </motion.div>
 
-          {/* Masked Editorial Display Masthead */}
-          <div className="space-y-2.5 pt-1">
+          {/* Masked Display Masthead */}
+          <div className="space-y-2 pt-0.5">
             <div className="overflow-hidden">
               <motion.h1
                 initial={{ y: "105%", opacity: 0 }}
                 animate={{ y: "0%", opacity: 1 }}
                 transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                className="font-display text-[3.1rem] leading-[0.95] font-extrabold tracking-[-0.03em] text-[#F4F0E6]"
+                className="font-display text-[3.1rem] leading-[0.95] font-extrabold tracking-[-0.03em] text-[#0E2A1F]"
               >
                 {initialOverview.event.name}
-                <span className="text-[#C8F558]">.</span>
+                <span className="inline-block ml-1 h-3 w-3 rounded-full bg-[#C8F558] border border-[#0E2A1F]/25 align-baseline" />
               </motion.h1>
             </div>
             <motion.p
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.14, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-              className="text-sm text-[#F4F0E6]/80 leading-relaxed max-w-sm"
+              transition={{
+                delay: 0.14,
+                duration: 0.45,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              className="text-sm text-[#0E2A1F]/75 leading-relaxed max-w-sm"
             >
               {initialOverview.event.tagline}
             </motion.p>
@@ -129,45 +153,64 @@ export function WelcomeScreen({
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            transition={{
+              delay: 0.2,
+              duration: 0.45,
+              ease: [0.22, 1, 0.36, 1],
+            }}
           >
             <CountdownCard targetDate={initialOverview.event.eventDate} />
           </motion.div>
 
-          {/* Dress Code Strip */}
-          {initialOverview.event.dressCode && (
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.28, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-              className="rounded-xl bg-[#143B2B] border border-[#C8F558]/30 px-4 py-3 flex items-center gap-3"
-            >
-              <Shirt className="h-4 w-4 text-[#C8F558] shrink-0" />
-              <div className="min-w-0">
-                <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-[#C8F558]">
-                  FIT VIBE // DRESS CODE
-                </p>
-                <p className="text-xs font-semibold text-[#F4F0E6] leading-snug mt-0.5">
-                  {initialOverview.event.dressCode}
-                </p>
-              </div>
-            </motion.div>
-          )}
+          {/* 3-Step Instant Clarity Card */}
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              delay: 0.28,
+              duration: 0.45,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="rounded-2xl bg-white border border-[#0E2A1F]/12 p-4 space-y-3 shadow-[0_2px_10px_-4px_rgba(14,42,31,0.08)]"
+          >
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#143B2B]">
+              WHAT HAPPENS HERE?
+            </p>
+            <div className="space-y-2.5">
+              {HOW_IT_WORKS_STEPS.map((step) => (
+                <div key={step.num} className="flex items-start gap-3">
+                  <span className="h-6 w-6 rounded-full bg-[#C8F558] text-[#0E2A1F] font-mono text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                    {step.num}
+                  </span>
+                  <div className="min-w-0 text-xs leading-relaxed">
+                    <span className="font-bold text-[#0E2A1F]">
+                      {step.title}
+                    </span>{" "}
+                    <span className="text-[#4B5563]">— {step.detail}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
 
-          {/* Archival Warm Paper Details Pass Card with subtle interactive lift */}
+          {/* Sunlit Event Details Card */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.36, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            transition={{
+              delay: 0.36,
+              duration: 0.5,
+              ease: [0.22, 1, 0.36, 1],
+            }}
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.99 }}
-            className="rounded-2xl bg-[#F4F0E6] text-[#111827] border border-[#111827]/15 divide-y divide-[#111827]/12 overflow-hidden"
+            className="rounded-2xl bg-white text-[#0E2A1F] border border-[#0E2A1F]/12 divide-y divide-[#0E2A1F]/10 overflow-hidden shadow-[0_2px_10px_-4px_rgba(14,42,31,0.08)]"
           >
-            <div className="p-4 space-y-1">
+            <div className="p-4 space-y-0.5">
               <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#4B5563]">
-                DATE &amp; CALL TIME
+                WHEN
               </p>
-              <p className="font-display text-lg font-extrabold tracking-tight">
+              <p className="font-display text-base sm:text-lg font-extrabold tracking-tight">
                 Wednesday, Dec 23, 2026 · 12:00 PM
               </p>
             </div>
@@ -175,7 +218,7 @@ export function WelcomeScreen({
             <div className="p-4 flex items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#4B5563]">
-                  GROUNDS
+                  WHERE
                 </p>
                 <p className="font-display text-base font-extrabold tracking-tight">
                   {initialOverview.event.venueName}
@@ -188,39 +231,54 @@ export function WelcomeScreen({
                 href={initialOverview.event.venueMapsUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="shrink-0 rounded-xl bg-[#0B2118] text-[#C8F558] px-3.5 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider"
+                className="shrink-0 rounded-xl bg-[#0E2A1F] text-[#C8F558] px-3.5 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-[#143B2B] transition"
               >
                 MAP
               </a>
             </div>
 
-            <div className="px-4 py-3 bg-[#E5DFD0]/70 flex items-center justify-between text-xs font-mono">
+            {initialOverview.event.dressCode && (
+              <div className="p-4 space-y-0.5">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#4B5563]">
+                  DRESS CODE
+                </p>
+                <p className="text-xs font-semibold text-[#0E2A1F] leading-snug">
+                  {initialOverview.event.dressCode}
+                </p>
+              </div>
+            )}
+
+            <div className="px-4 py-3 bg-[#EFECE2] flex items-center justify-between text-xs font-mono">
               <span className="text-[#4B5563] uppercase">NOW</span>
-              <span className="font-bold text-[#0B2118] uppercase">
+              <span className="font-bold text-[#0E2A1F] uppercase">
                 {initialOverview.activeStage?.title ?? "Before Arrival"}
               </span>
             </div>
           </motion.div>
         </div>
 
-        {/* Primary CTA with weighted spring press */}
+        {/* Crystal-Clear Primary CTA */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.44, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="space-y-3 pt-1"
+          transition={{
+            delay: 0.44,
+            duration: 0.45,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+          className="space-y-2.5 pt-1"
         >
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={() => setSheetOpen(true)}
-            className="w-full min-h-14 rounded-xl bg-[#C8F558] text-[#0B2118] font-display text-lg font-extrabold tracking-tight hover:bg-[#bef264] flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-14 rounded-xl bg-[#0E2A1F] text-[#C8F558] font-display text-base sm:text-lg font-extrabold tracking-tight hover:bg-[#143B2B] flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <KeyRound className="h-5 w-5" />
-            Enter with Name &amp; PIN
+            Open My Pass (Name + PIN)
           </motion.button>
-          <p className="text-center text-xs text-[#F4F0E6]/65 leading-relaxed">
-            Got a personal WhatsApp link from Ayomide? Tap it directly to skip
+          <p className="text-center text-xs text-[#0E2A1F]/70 leading-relaxed">
+            Got your personal link on WhatsApp? Tap that link directly to skip
             the PIN.
           </p>
         </motion.div>
@@ -248,7 +306,7 @@ export function WelcomeScreen({
                     GUEST PASS CHECK
                   </p>
                   <h2 className="font-display text-xl font-extrabold">
-                    Who&apos;s checking in?
+                    Pick your name
                   </h2>
                 </div>
                 <button
@@ -359,7 +417,7 @@ export function WelcomeScreen({
                     disabled={submitting || pinCode.length !== 4}
                     className="w-full min-h-13 rounded-xl bg-[#0B2118] text-[#C8F558] font-display text-base font-bold disabled:opacity-50 cursor-pointer"
                   >
-                    {submitting ? "Verifying..." : "Unlock My Dashboard"}
+                    {submitting ? "Verifying..." : "Open My Pass"}
                   </button>
                 </form>
               )}

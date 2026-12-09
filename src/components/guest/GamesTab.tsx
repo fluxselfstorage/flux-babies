@@ -89,7 +89,7 @@ function ActiveGameCard({
           <div className="rounded-xl bg-[#0B2118] text-[#F4F0E6] p-4 space-y-1.5">
             <p className="font-mono text-[10px] uppercase tracking-widest text-[#C8F558]">
               {game.slug === "who_said_it"
-                ? "ANONYMOUS RSVP SECRET AMMO"
+                ? "SECRET RSVP FUN FACT"
                 : `PROMPT ${activeGame.promptIndex + 1} OF ${Math.max(
                     1,
                     activeGame.totalPrompts

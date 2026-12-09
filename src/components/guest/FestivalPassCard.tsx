@@ -3,7 +3,7 @@
 import type { GuestSelfDTO } from "@/lib/types";
 
 export function FestivalPassCard({ self }: { self: GuestSelfDTO }) {
-  const serial = `FB26 · PASS #${String(self.passNumber).padStart(2, "0")} · IKEJA`;
+  const serial = `PASS #${String(self.passNumber).padStart(2, "0")} · DEC 23`;
   const isAtPark = Boolean(self.checkedInAt);
 
   return (
@@ -39,7 +39,7 @@ export function FestivalPassCard({ self }: { self: GuestSelfDTO }) {
       {/* Bottom metadata */}
       <div className="px-4 py-2.5 flex items-center justify-between gap-2 text-[11px] font-mono text-[#4B5563]">
         <span className="truncate">
-          {self.nickname ? `ALIAS // ${self.nickname.toUpperCase()}` : "NDUBUISI KANU PARK"}
+          {self.nickname ? `NICKNAME: ${self.nickname.toUpperCase()}` : "NDUBUISI KANU PARK"}
         </span>
         <span className="shrink-0 font-bold text-[#0B2118]">DEC 23 · 12PM</span>
       </div>

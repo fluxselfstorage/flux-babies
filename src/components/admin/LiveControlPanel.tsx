@@ -509,7 +509,7 @@ export function LiveControlPanel({
           </p>
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[#4B5563]">
-              Dress Code / Fit Vibe
+              Dress Code
             </label>
             <input
               value={dressCode}

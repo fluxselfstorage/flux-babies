@@ -366,7 +366,7 @@ export function GuestsQrPanel({
                   {guest.funFact && (
                     <p className="text-xs text-[#143B2B] mt-1 bg-[#F7F5EE] border border-[#EAE5D9] rounded-lg px-2.5 py-1.5">
                       <strong className="font-mono text-[10px] uppercase mr-1.5">
-                        Secret Ammo:
+                        Fun Fact:
                       </strong>
                       {guest.funFact}
                     </p>

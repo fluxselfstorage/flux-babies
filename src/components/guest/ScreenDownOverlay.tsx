@@ -27,7 +27,7 @@ export function ScreenDownOverlay({
           </div>
 
           <div className="relative z-10 flex items-center justify-between border-b border-white/15 pb-3 font-mono text-[10px] uppercase tracking-[0.22em] text-[#C8F558]">
-            <span>FLUX BABIES // SCREEN-DOWN</span>
+            <span>PHONES DOWN</span>
             <span>IKEJA · DEC 23</span>
           </div>
 
@@ -56,8 +56,8 @@ export function ScreenDownOverlay({
           </motion.div>
 
           <div className="relative z-10 flex items-center justify-between border-t border-white/15 pt-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[#F4F0E6]/65">
-            <span>ZERO NAV CHROME</span>
-            <span>AUTO-RESUMES NEXT ROUND</span>
+            <span>FLUX BABIES · DEC 23</span>
+            <span>UPDATES AUTOMATICALLY</span>
           </div>
         </motion.div>
       )}

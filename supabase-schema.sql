@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS public.events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
-  tagline TEXT NOT NULL DEFAULT 'No committees. Just vibes.',
+  tagline TEXT NOT NULL DEFAULT 'Our end-of-year picnic in Ikeja.',
   event_date TIMESTAMPTZ NOT NULL,
   venue_name TEXT NOT NULL,
   venue_address TEXT NOT NULL,
@@ -577,7 +577,7 @@ VALUES (
   '11111111-1111-4111-8111-111111111111',
   'flux-babies-2026',
   'Flux Babies',
-  'No committees. No hijacking admin. Just vibes.',
+  'Our end-of-year picnic at Ndubuisi Kanu Park — good food, secret playlist, games, and zero stress.',
   '2026-12-23T12:00:00+01:00',
   'Ndubuisi Kanu Park',
   'Alausa, Ikeja, Lagos',
@@ -587,14 +587,14 @@ VALUES (
   'before_arrival',
   FALSE,
   TRUE,
-  TRUE,
-  5
+  FALSE,
+  3
 )
 ON CONFLICT (slug) DO NOTHING;
 
 INSERT INTO public.event_stages (event_id, stage_key, title, subtitle, instructions, scheduled_time, sort_order)
 VALUES
-  ('11111111-1111-4111-8111-111111111111', 'before_arrival', 'Before Arrival', 'Pre-picnic prep', 'Confirm your RSVP, drop your dietary notes, and load the picnic playlist with heat before Dec 23.', 'Before Dec 23', 1),
+  ('11111111-1111-4111-8111-111111111111', 'before_arrival', 'Before Arrival', 'Pre-picnic prep', 'Confirm your RSVP, drop 1 secret fun fact for games, and add 3 secret songs to the playlist before Dec 23.', 'Before Dec 23', 1),
   ('11111111-1111-4111-8111-111111111111', 'check_in', 'Park Check-In', 'Ndubuisi Kanu Park · 12:00 PM', 'Find the organiser at the picnic spot and scan the Park Gate QR code to unlock your secret mission.', '12:00 PM', 2),
   ('11111111-1111-4111-8111-111111111111', 'introductions', 'Warm-Up & Intros', 'Break the ice', 'Pair up with someone you do not talk to every day. Ask two bold questions, then lock in.', '12:45 PM', 3),
   ('11111111-1111-4111-8111-111111111111', 'food', 'Food & Playlist', 'Chop life', 'Grab your plate, argue peacefully about Jollof vs Fried Rice, and let the playlist run.', '1:30 PM', 4),

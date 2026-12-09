@@ -298,7 +298,7 @@ export function GuestDashboard({
                         <Shirt className="h-4 w-4 text-[#C8F558] shrink-0" />
                         <div className="min-w-0">
                           <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-[#C8F558]">
-                            FIT VIBE // DRESS CODE
+                            DRESS CODE
                           </p>
                           <p className="text-xs font-semibold text-[#F4F0E6] mt-0.5">
                             {data.event.dressCode}
@@ -412,10 +412,10 @@ export function GuestDashboard({
                           className="text-xs font-semibold text-[#4B5563] flex items-center justify-between gap-2"
                         >
                           <span>
-                            Secret Ammo (1 Unpopular Opinion or Fun Fact)
+                            One fun fact or hot take (kept secret for Who Said It?)
                           </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0B2118]">
-                            <Lock className="h-3 w-3" /> ORGANISERS ONLY
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0B2118] shrink-0">
+                            <Lock className="h-3 w-3" /> SECRET
                           </span>
                         </label>
                         <textarea
@@ -596,7 +596,7 @@ export function GuestDashboard({
                   {data.event.dressCode && (
                     <div className="rounded-xl bg-[#E5DFD0]/80 p-3 text-xs font-medium">
                       <strong className="font-mono uppercase text-[10px] block text-[#0B2118] mb-0.5">
-                        Dress Code / Fit Vibe:
+                        Dress Code:
                       </strong>
                       {data.event.dressCode}
                     </div>

@@ -174,10 +174,10 @@ export function PlaylistTab({
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#C8F558] flex items-center gap-1.5">
               <Lock className="h-3 w-3" />
-              SECRET SETLIST // ANONYMOUS DROPS
+              SECRET PLAYLIST
             </p>
             <h2 className="font-display text-2xl font-extrabold tracking-tight mt-0.5">
-              Flux Babies Setlist
+              Flux Babies Playlist
             </h2>
             <p className="text-xs text-[#F4F0E6]/75 mt-1">
               {data.playlist.remainingQuota} of {data.event.maxSongsPerGuest}{" "}
