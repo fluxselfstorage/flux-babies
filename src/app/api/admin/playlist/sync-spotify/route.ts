@@ -14,8 +14,10 @@ export async function POST() {
 
   const repo = getRepository();
   const dashboard = await repo.getAdminDashboard(auth.admin);
+  const rawEnvPlaylist = process.env.SPOTIFY_PLAYLIST_ID?.trim() ?? "";
   const playlistId =
-    process.env.SPOTIFY_PLAYLIST_ID?.trim() ||
+    parseSpotifyPlaylistId(rawEnvPlaylist) ||
+    rawEnvPlaylist ||
     parseSpotifyPlaylistId(dashboard.event.spotifyPlaylistUrl) ||
     "";
 
@@ -92,7 +94,7 @@ export async function POST() {
 
     const firstBatch = shuffledUris.slice(0, 100);
     const replaceRes = await fetch(
-      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks`,
+      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items`,
       {
         method: "PUT",
         headers: {
@@ -105,12 +107,12 @@ export async function POST() {
     );
 
     if (!replaceRes.ok) {
+      const errDetail = await replaceRes.text().catch(() => "");
       return NextResponse.json(
         {
           ok: false,
           configured: true,
-          message:
-            "Spotify rejected the playlist update. Ensure playlist ownership/scope includes playlist-modify-public/private.",
+          message: `Spotify rejected the playlist update (${replaceRes.status}). Ensure the token owner owns or collaborates on this playlist.${errDetail ? ` (${errDetail.slice(0, 140)})` : ""}`,
         },
         { status: 502 }
       );
