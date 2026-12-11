@@ -19,6 +19,7 @@ import {
 } from "../src/lib/data/games-library";
 import {
   buildLeaderboardDTO,
+  lookupInvitePreview,
   sanitizeGuestDashboard,
   toGuestAdminDTO,
 } from "../src/lib/data/dto";
@@ -705,4 +706,42 @@ test("isLegacySeededGame detects pre-overhaul corny games and accepts all update
     }),
     true
   );
+});
+
+test("lookupInvitePreview matches codes case-insensitively, returns only safe preview fields, and returns null for unknown codes", () => {
+  const seed = createDemoSeedState();
+  const preview = lookupInvitePreview(seed.event, seed.guests, " dav-404 ");
+  assert.ok(preview, "Should match DAV-404 case-insensitively with whitespace");
+
+  const expectedKeys = [
+    "displayName",
+    "dressCode",
+    "eventDate",
+    "eventName",
+    "firstName",
+    "inviteCode",
+    "maxSongsPerGuest",
+    "passNumber",
+    "rsvpStatus",
+    "totalGuests",
+    "venueAddress",
+    "venueName",
+  ].sort();
+  assert.deepEqual(Object.keys(preview).sort(), expectedKeys);
+
+  assert.equal(preview.inviteCode, "DAV-404");
+  assert.equal(preview.displayName, "David");
+  assert.equal(preview.firstName, "David");
+  assert.ok(preview.passNumber >= 1 && preview.passNumber <= preview.totalGuests);
+  assert.equal(preview.totalGuests >= 11, true);
+  assert.equal(preview.maxSongsPerGuest, 3);
+
+  const serialized = JSON.stringify(preview);
+  assert.equal(serialized.includes("pinHash"), false);
+  assert.equal(serialized.includes("secretMission"), false);
+  assert.equal(serialized.includes("funFact"), false);
+  assert.equal(serialized.includes("contribution"), false);
+
+  assert.equal(lookupInvitePreview(seed.event, seed.guests, "NOPE-999"), null);
+  assert.equal(lookupInvitePreview(seed.event, seed.guests, "   "), null);
 });

@@ -639,6 +639,22 @@ export interface PublicEventOverviewDTO {
   }>;
 }
 
+/** Strict sanitized preview DTO for /join/[code] SSR & WhatsApp link previews — zero secrets. */
+export interface InvitePreviewDTO {
+  inviteCode: string;
+  firstName: string;
+  displayName: string;
+  passNumber: number;
+  totalGuests: number;
+  eventName: string;
+  eventDate: string;
+  venueName: string;
+  venueAddress: string;
+  dressCode: string;
+  maxSongsPerGuest: number;
+  rsvpStatus: RsvpStatus;
+}
+
 export interface GuestDashboardDTO {
   mode: "demo" | "supabase";
   event: {

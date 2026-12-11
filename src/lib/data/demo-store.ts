@@ -33,6 +33,7 @@ import {
   buildParkQuoteAdminDTOs,
   buildPollAdminDTOs,
   buildSongAdminDTOs,
+  lookupInvitePreview,
   sanitizeGuestDashboard,
   sanitizePublicOverview,
   toGuestAdminDTO,
@@ -64,6 +65,7 @@ import type {
   GuestAdminDTO,
   GuestDashboardDTO,
   GuestRecord,
+  InvitePreviewDTO,
   PairingRoundDTO,
   PublicEventOverviewDTO,
   RsvpStatus,
@@ -345,6 +347,11 @@ export class DemoFileRepository implements EventRepository {
       state.stages,
       state.guests
     );
+  }
+
+  async getInvitePreview(inviteCode: string): Promise<InvitePreviewDTO | null> {
+    const state = loadState();
+    return lookupInvitePreview(state.event, state.guests, inviteCode);
   }
 
   async authenticateGuestByInviteCode(

@@ -1,96 +1,98 @@
-"use client";
-
-import { Suspense, useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { Suspense } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { connection } from "next/server";
+import { AlertCircle } from "lucide-react";
+import { getRepository } from "@/lib/data";
+import { CrackOpenInvite } from "@/components/guest/CrackOpenInvite";
 
-function JoinByCodeInner() {
-  const params = useParams<{ code: string }>();
-  const router = useRouter();
-  const [error, setError] = useState("");
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}): Promise<Metadata> {
+  await connection();
+  const { code } = await params;
+  const decoded = decodeURIComponent(code);
+  const preview = await getRepository().getInvitePreview(decoded);
 
-  useEffect(() => {
-    let active = true;
-    async function verify() {
-      try {
-        const res = await fetch("/api/guest/auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ inviteCode: params.code }),
-        });
-        const json = await res.json();
-        if (!active) return;
-        if (!res.ok) {
-          setError(json.error ?? "This invite link is invalid or expired.");
-          return;
-        }
-        router.replace("/");
-        router.refresh();
-      } catch {
-        if (active) setError("Network error verifying your invite link.");
-      }
-    }
-    void verify();
-    return () => {
-      active = false;
+  if (!preview) {
+    return {
+      title: "Flux Babies — Invite Pass",
+      description:
+        "Wed, Dec 23 · 12:00 PM · Ndubuisi Kanu Park, Ikeja. Tap to open your personal picnic pass.",
     };
-  }, [params.code, router]);
+  }
 
-  return (
-    <div className="min-h-[100dvh] bg-[#F4F5F6] text-[#111827] flex items-center justify-center px-5">
-      <div className="w-full max-w-[390px] rounded-2xl bg-white border border-[#E5E7EB] p-6 text-center space-y-4 shadow-sm">
-        <div
-          className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${
-            error
-              ? "bg-red-50 text-red-600"
-              : "bg-[#0E2A1F] text-emerald-300"
-          }`}
-        >
-          {error ? (
-            <AlertCircle className="h-6 w-6" />
-          ) : (
-            <Loader2 className="h-6 w-6 animate-spin" />
-          )}
-        </div>
-        {error ? (
-          <>
-            <h1 className="font-display text-lg font-bold">
-              Invite link issue
-            </h1>
-            <p className="text-sm text-[#6B7280]">{error}</p>
-            <Link
-              href="/"
-              className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-[#0E2A1F] text-white font-semibold text-sm"
-            >
-              Go to Welcome Screen
-            </Link>
-          </>
-        ) : (
-          <>
-            <h1 className="font-display text-lg font-bold">
-              Signing you in...
-            </h1>
-            <p className="text-sm text-[#6B7280]">
-              Opening your Flux Babies dashboard now.
-            </p>
-          </>
-        )}
-      </div>
-    </div>
-  );
+  const title = `${preview.displayName} — You're Invited to ${preview.eventName}`;
+  const description = `Wed, Dec 23 · 12:00 PM · ${preview.venueName}, Ikeja. Tap to open your personal picnic pass.`;
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: "website",
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+    },
+  };
 }
 
-export default function JoinByCodePage() {
+async function JoinByCodeContent({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}) {
+  await connection();
+  const { code } = await params;
+  const decoded = decodeURIComponent(code);
+  const preview = await getRepository().getInvitePreview(decoded);
+
+  if (!preview) {
+    return (
+      <div className="h-[100dvh] w-full overflow-hidden bg-[#F8F6F1] text-[#0E2A1F] flex items-center justify-center px-5">
+        <div className="w-full max-w-[376px] rounded-[24px] bg-white border border-[#E8E4DA] p-6 text-center space-y-4 shadow-[0_20px_44px_-22px_rgba(14,42,31,0.18)]">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F8F6F1] border border-[#E8E4DA] text-[#0E2A1F]">
+            <AlertCircle className="h-6 w-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-[#0E2A1F]">
+              We couldn&apos;t find that invite pass
+            </h1>
+            <p className="text-sm text-[#4B5563] leading-relaxed">
+              Check the personal WhatsApp link Ayomide sent you, or sign in with
+              your name and 4-digit PIN.
+            </p>
+          </div>
+          <Link
+            href="/"
+            className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-[#0E2A1F] text-white font-display font-bold text-sm hover:bg-[#163C2D] transition"
+          >
+            Back to Sign In
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return <CrackOpenInvite preview={preview} />;
+}
+
+export default function JoinByCodePage({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}) {
   return (
     <Suspense
-      fallback={
-        <div className="min-h-[100dvh] bg-[#F4F5F6] text-[#0E2A1F] flex items-center justify-center">
-          <Loader2 className="h-7 w-7 animate-spin" />
-        </div>
-      }
+      fallback={<div className="h-[100dvh] w-full bg-[#F8F6F1]" />}
     >
-      <JoinByCodeInner />
+      <JoinByCodeContent params={params} />
     </Suspense>
   );
 }

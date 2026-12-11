@@ -29,6 +29,7 @@ import {
   buildParkQuoteAdminDTOs,
   buildPollAdminDTOs,
   buildSongAdminDTOs,
+  lookupInvitePreview,
   sanitizeGuestDashboard,
   sanitizePublicOverview,
   toGuestAdminDTO,
@@ -70,6 +71,7 @@ import type {
   GuestAdminDTO,
   GuestDashboardDTO,
   GuestRecord,
+  InvitePreviewDTO,
   PairingMemberRecord,
   PairingRoundDTO,
   PairingRoundRecord,
@@ -796,6 +798,25 @@ export class SupabaseRepository implements EventRepository {
       (stagesRes.data ?? []).map(mapStage),
       (guestsRes.data ?? []).map(mapGuest)
     );
+  }
+
+  async getInvitePreview(inviteCode: string): Promise<InvitePreviewDTO | null> {
+    if (!inviteCode.trim()) return null;
+    const event = await this.getPrimaryEvent();
+    const { data: rows } = await this.db
+      .from("event_guests")
+      .select("id, display_name, invite_code, rsvp_status, created_at")
+      .eq("event_id", event.id);
+
+    const list = (rows ?? []).map((row) => ({
+      id: String(row.id),
+      displayName: String(row.display_name ?? ""),
+      inviteCode: String(row.invite_code ?? ""),
+      rsvpStatus: (row.rsvp_status as RsvpStatus) ?? "pending",
+      createdAt: String(row.created_at ?? ""),
+    }));
+
+    return lookupInvitePreview(event, list, inviteCode);
   }
 
   async authenticateGuestByInviteCode(

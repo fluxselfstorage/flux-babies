@@ -6,6 +6,7 @@ import type {
   GuestAdminDTO,
   GuestDashboardDTO,
   GuestRecord,
+  InvitePreviewDTO,
   PublicEventOverviewDTO,
   RsvpStatus,
   SongCategory,
@@ -155,6 +156,8 @@ export interface EventRepository {
   readonly mode: "demo" | "supabase";
 
   getPublicOverview(): Promise<PublicEventOverviewDTO>;
+
+  getInvitePreview(inviteCode: string): Promise<InvitePreviewDTO | null>;
 
   authenticateGuestByInviteCode(
     inviteCode: string

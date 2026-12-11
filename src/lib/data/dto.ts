@@ -17,6 +17,7 @@ import type {
   GuestPublicDTO,
   GuestRecord,
   GuestSelfDTO,
+  InvitePreviewDTO,
   LeaderboardDTO,
   PairingRoundDTO,
   ParkQuoteAdminDTO,
@@ -28,6 +29,7 @@ import type {
   PollRecord,
   PollVoteRecord,
   PublicEventOverviewDTO,
+  RsvpStatus,
   SongAdminDTO,
   SongPublicDTO,
   SongSubmissionRecord,
@@ -672,6 +674,61 @@ export function sanitizePublicOverview(
         checkedIn: Boolean(g.checkedInAt),
       })),
   };
+}
+
+export function buildInvitePreviewDTO(
+  event: EventConfig,
+  guest: {
+    id: string;
+    displayName: string;
+    inviteCode: string;
+    rsvpStatus: RsvpStatus;
+    createdAt: string;
+  },
+  allGuests: Array<{ id: string; createdAt: string }>
+): InvitePreviewDTO {
+  const passSorted = [...allGuests].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+  );
+  const idx = passSorted.findIndex((g) => g.id === guest.id);
+  const passNumber = Math.max(1, idx + 1);
+  const displayName = guest.displayName.trim();
+  const firstName = displayName.split(/\s+/)[0] || "Friend";
+
+  return {
+    inviteCode: guest.inviteCode,
+    firstName,
+    displayName,
+    passNumber,
+    totalGuests: Math.max(passSorted.length, passNumber),
+    eventName: event.name,
+    eventDate: event.eventDate,
+    venueName: event.venueName,
+    venueAddress: event.venueAddress,
+    dressCode: event.dressCode,
+    maxSongsPerGuest: event.maxSongsPerGuest,
+    rsvpStatus: guest.rsvpStatus,
+  };
+}
+
+export function lookupInvitePreview(
+  event: EventConfig,
+  guests: Array<{
+    id: string;
+    displayName: string;
+    inviteCode: string;
+    rsvpStatus: RsvpStatus;
+    createdAt: string;
+  }>,
+  inviteCode: string
+): InvitePreviewDTO | null {
+  const clean = inviteCode.trim().toUpperCase();
+  if (!clean) return null;
+  const matched = guests.find(
+    (g) => g.inviteCode.trim().toUpperCase() === clean
+  );
+  if (!matched) return null;
+  return buildInvitePreviewDTO(event, matched, guests);
 }
 
 export function sanitizeGuestDashboard(params: {
