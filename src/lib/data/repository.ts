@@ -159,6 +159,18 @@ export interface EventRepository {
 
   getInvitePreview(inviteCode: string): Promise<InvitePreviewDTO | null>;
 
+  getInvitePreviewByGuestId(guestId: string): Promise<InvitePreviewDTO | null>;
+
+  verifyVenueGate(
+    gateCode: string
+  ): Promise<
+    | {
+        ok: true;
+        uncheckedGuests: Array<{ id: string; displayName: string }>;
+      }
+    | { ok: false; error: string; status: number }
+  >;
+
   authenticateGuestByInviteCode(
     inviteCode: string
   ): Promise<{ guest: GuestRecord; event: EventConfig } | null>;

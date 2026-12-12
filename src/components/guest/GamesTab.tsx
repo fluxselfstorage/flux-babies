@@ -42,14 +42,33 @@ function ActiveGameCard({
   const [submitting, setSubmitting] = useState(false);
   const [holding, setHolding] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [optimisticVote, setOptimisticVote] = useState<{
+    roundKey: string;
+    serverChoice: string | null;
+    choice: string;
+  } | null>(null);
+  const [voteError, setVoteError] = useState("");
 
   const showPrivateCard = holding || pinned;
   const { game } = activeGame;
+  const roundKey = `${activeGame.sessionId}:${activeGame.promptIndex}`;
+  const selectedChoice =
+    optimisticVote?.roundKey === roundKey &&
+    optimisticVote.serverChoice === activeGame.myChoice
+      ? optimisticVote.choice
+      : activeGame.myChoice;
   const checkedInCrew = data.attendees.filter((a) => Boolean(a.checkedInAt));
   const voteCrew = checkedInCrew.length > 0 ? checkedInCrew : data.attendees;
 
-  async function submitChoice(choice: string) {
+  async function submitChoice(choice: string, withHaptic = false) {
     if (activeGame.isRevealed) return;
+    setOptimisticVote({
+      roundKey,
+      serverChoice: activeGame.myChoice,
+      choice,
+    });
+    setVoteError("");
+    if (withHaptic) navigator.vibrate?.(15);
     setSubmitting(true);
     try {
       const res = await fetch("/api/games/respond", {
@@ -57,7 +76,16 @@ function ActiveGameCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ choice }),
       });
-      if (res.ok) await onRefresh();
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setOptimisticVote(null);
+        setVoteError(json.error ?? "Could not save your vote. Try again.");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setOptimisticVote(null);
+      setVoteError("Network error while saving your vote.");
     } finally {
       setSubmitting(false);
     }
@@ -89,6 +117,11 @@ function ActiveGameCard({
         <p className="text-xs text-[#6B7280] mt-1 leading-relaxed">
           {game.instructions}
         </p>
+        {voteError && (
+          <p className="mt-2 text-xs font-medium text-red-600" role="alert">
+            {voteError}
+          </p>
+        )}
       </div>
 
       {/* 0. Impostor (Undercover) — Private Hold-to-Peek Card + Offline Clues + Vote */}
@@ -178,13 +211,13 @@ function ActiveGameCard({
               </p>
               <div className="grid grid-cols-2 gap-2">
                 {voteCrew.map((person) => {
-                  const selected = activeGame.myChoice === person.id;
+                  const selected = selectedChoice === person.id;
                   return (
                     <button
                       key={person.id}
                       type="button"
                       disabled={submitting}
-                      onClick={() => void submitChoice(person.id)}
+                      onClick={() => void submitChoice(person.id, true)}
                       className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                         selected
                           ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
@@ -267,13 +300,13 @@ function ActiveGameCard({
           {!activeGame.isRevealed ? (
             <div className="grid grid-cols-2 gap-2">
               {voteCrew.map((person) => {
-                const selected = activeGame.myChoice === person.id;
+                const selected = selectedChoice === person.id;
                 return (
                   <button
                     key={person.id}
                     type="button"
                     disabled={submitting}
-                    onClick={() => void submitChoice(person.id)}
+                    onClick={() => void submitChoice(person.id, true)}
                     className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                       selected
                         ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
@@ -367,13 +400,13 @@ function ActiveGameCard({
           {!activeGame.isRevealed ? (
             <div className="grid grid-cols-2 gap-2">
               {voteCrew.map((person) => {
-                const selected = activeGame.myChoice === person.id;
+                const selected = selectedChoice === person.id;
                 return (
                   <button
                     key={person.id}
                     type="button"
                     disabled={submitting}
-                    onClick={() => void submitChoice(person.id)}
+                    onClick={() => void submitChoice(person.id, true)}
                     className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                       selected
                         ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
@@ -656,6 +689,13 @@ export function GamesTab({
 }) {
   return (
     <div className="space-y-4">
+      {!data.activeGame && data.event.activeStageKey === "before_arrival" && (
+        <p className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-3 text-xs font-medium leading-relaxed text-[#0E2A1F]">
+          Games unlock live on Dec 23 when the host starts each round — here’s a
+          sneak peek.
+        </p>
+      )}
+
       {data.activeGame && (
         <ActiveGameCard
           activeGame={data.activeGame}

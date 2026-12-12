@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Bell,
   CalendarClock,
   Camera,
   Check,
@@ -95,6 +96,9 @@ export function GuestDashboard({
   const [rsvpSaved, setRsvpSaved] = useState(false);
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [pwaTipDismissed, setPwaTipDismissed] = useState(false);
+  const [announcementSheetOpen, setAnnouncementSheetOpen] = useState(false);
+  const [seenAnnouncementIds, setSeenAnnouncementIds] = useState<string[]>([]);
+  const announcementStorageKey = `fb_seen_announcements_${data.self.id}`;
 
   useEffect(() => {
     try {
@@ -113,6 +117,23 @@ export function GuestDashboard({
       // Ignore storage error
     }
   }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem(announcementStorageKey);
+        const parsed: unknown = saved ? JSON.parse(saved) : [];
+        setSeenAnnouncementIds(
+          Array.isArray(parsed)
+            ? parsed.filter((id): id is string => typeof id === "string")
+            : []
+        );
+      } catch {
+        setSeenAnnouncementIds([]);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [announcementStorageKey]);
 
   function toggleChecklistItem(item: string) {
     const next = { ...checkedItems, [item]: !checkedItems[item] };
@@ -136,6 +157,12 @@ export function GuestDashboard({
   const firstName = getFirstName(data.self.displayName);
   const initials = getInitials(data.self.displayName);
   const pinnedAnnouncements = data.announcements.filter((a) => a.isPinned);
+  const hasUnreadAnnouncements = data.announcements.some(
+    (announcement) => !seenAnnouncementIds.includes(announcement.id)
+  );
+  const checkedInAttendees = data.attendees.filter((attendee) =>
+    Boolean(attendee.checkedInAt)
+  );
   const myTeam = data.revealedTeams.find((t) =>
     t.members.some((m) => m.guestId === data.self.id)
   );
@@ -144,6 +171,22 @@ export function GuestDashboard({
     data.event.maxSongsPerGuest - data.playlist.remainingQuota
   );
   const openPolls = data.polls.filter((p) => p.status === "open");
+
+  function openAnnouncementHistory() {
+    const announcementIds = data.announcements.map(
+      (announcement) => announcement.id
+    );
+    setSeenAnnouncementIds(announcementIds);
+    try {
+      localStorage.setItem(
+        announcementStorageKey,
+        JSON.stringify(announcementIds)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    setAnnouncementSheetOpen(true);
+  }
 
   async function handleSaveRsvp(e: React.FormEvent) {
     e.preventDefault();
@@ -160,7 +203,7 @@ export function GuestDashboard({
         setTimeout(() => {
           setRsvpSaved(false);
           setActiveModal(null);
-        }, 700);
+        }, 1200);
       }
     } finally {
       setSavingRsvp(false);
@@ -213,14 +256,31 @@ export function GuestDashboard({
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setTab("more")}
-            aria-label="Profile and settings"
-            className="h-9 w-9 rounded-full bg-[#0E2A1F] text-white text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
-          >
-            {initials}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openAnnouncementHistory}
+              aria-label="Host announcements"
+              aria-haspopup="dialog"
+              className="relative h-9 w-9 rounded-full bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center cursor-pointer"
+            >
+              <Bell className="h-4 w-4" />
+              {hasUnreadAnnouncements && (
+                <span
+                  aria-label="Unread announcements"
+                  className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white"
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("more")}
+              aria-label="Profile and settings"
+              className="h-9 w-9 rounded-full bg-[#0E2A1F] text-white text-xs font-bold flex items-center justify-center cursor-pointer shadow-xs"
+            >
+              {initials}
+            </button>
+          </div>
         </div>
 
         {/* Subtle Offline Banner ONLY when offline */}
@@ -465,8 +525,9 @@ export function GuestDashboard({
                 {/* Compact Live Event-Day Callouts (only when active) */}
                 {data.activeSurprise && (
                   <SurpriseDropCard
+                    key={data.activeSurprise.id}
                     surprise={data.activeSurprise}
-                    attendees={data.attendees}
+                    checkedInGuests={checkedInAttendees}
                   />
                 )}
 
@@ -496,7 +557,7 @@ export function GuestDashboard({
                   </motion.button>
                 )}
 
-                {pinnedAnnouncements.slice(0, 1).map((ann) => (
+                {pinnedAnnouncements.map((ann) => (
                   <div
                     key={ann.id}
                     className="rounded-2xl bg-white border border-[#E5E7EB] p-3.5 flex items-start gap-3"
@@ -568,6 +629,7 @@ export function GuestDashboard({
                 {/* Revealed Team Card */}
                 {myTeam && (
                   <TeamRevealCard
+                    key={data.teamRevealKey}
                     myTeam={myTeam}
                     currentGuestId={data.self.id}
                     teamRevealKey={data.teamRevealKey}
@@ -822,17 +884,70 @@ export function GuestDashboard({
                           "Save RSVP"
                         )}
                       </button>
+                      {rsvpSaved && rsvpStatus === "going" && (
+                        <div
+                          className="relative flex justify-center overflow-hidden py-1"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <motion.span
+                            initial={{ scale: 2.2, opacity: 0, rotate: -10 }}
+                            animate={{ scale: 1, opacity: 1, rotate: -3 }}
+                            transition={{
+                              type: "spring",
+                              stiffness: 520,
+                              damping: 20,
+                            }}
+                            className="relative z-10 rounded-lg border-2 border-emerald-700 px-4 py-2 font-display text-sm font-extrabold tracking-[0.12em] text-emerald-800"
+                          >
+                            CONFIRMED · DEC 23
+                          </motion.span>
+                          <motion.span
+                            aria-hidden="true"
+                            initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
+                            animate={{ x: -38, y: -18, opacity: 0, scale: 0.4 }}
+                            transition={{ duration: 0.5 }}
+                            className="absolute left-1/3 top-1 h-2 w-2 rounded-full bg-emerald-500"
+                          />
+                          <motion.span
+                            aria-hidden="true"
+                            initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
+                            animate={{ x: 35, y: -14, opacity: 0, scale: 0.4 }}
+                            transition={{ duration: 0.55, delay: 0.04 }}
+                            className="absolute right-1/3 top-2 h-1.5 w-1.5 rounded-full bg-[#D6C292]"
+                          />
+                        </div>
+                      )}
                     </form>
                   )}
 
                   {activeModal === "mission" && (
-                    <SecretMissionCard
-                      nickname={data.self.nickname}
-                      secretMission={data.self.secretMission}
-                      missionCompleted={data.self.missionCompleted}
-                      missionsUnlocked={data.self.missionsUnlocked}
-                      onToggleComplete={handleToggleMission}
-                    />
+                    data.self.missionsUnlocked ? (
+                      <SecretMissionCard
+                        nickname={data.self.nickname}
+                        secretMission={data.self.secretMission}
+                        missionCompleted={data.self.missionCompleted}
+                        missionsUnlocked={data.self.missionsUnlocked}
+                        onToggleComplete={handleToggleMission}
+                      />
+                    ) : (
+                      <motion.div
+                        animate={{ x: [0, -7, 7, -5, 5, -2, 2, 0] }}
+                        transition={{ duration: 0.55, ease: "easeInOut" }}
+                        className="rounded-2xl border border-[#E5E7EB] bg-[#F8F6F1] p-5 text-center space-y-3"
+                      >
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#0E2A1F] text-[#D6C292]">
+                          <Lock className="h-5 w-5" />
+                        </div>
+                        <p className="font-display text-sm font-bold text-[#0E2A1F]">
+                          Mission sealed
+                        </p>
+                        <p className="text-sm leading-relaxed text-[#4B5563]">
+                          Nice try, {firstName} — this only unlocks when you scan
+                          the QR at Ndubuisi Kanu Park.
+                        </p>
+                      </motion.div>
+                    )
                   )}
 
                   {activeModal === "pay" && (
@@ -845,6 +960,77 @@ export function GuestDashboard({
                     />
                   )}
                 </motion.div>
+              </motion.div>
+            )}
+            {announcementSheetOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setAnnouncementSheetOpen(false)}
+                className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center"
+              >
+                <motion.section
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="announcement-history-title"
+                  initial={{ y: "100%" }}
+                  animate={{ y: 0 }}
+                  exit={{ y: "100%" }}
+                  transition={{ type: "spring", stiffness: 360, damping: 34 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-[430px] rounded-t-3xl sm:rounded-2xl bg-white text-[#111827] p-5 pb-8 max-h-[86dvh] flex flex-col gap-4 shadow-xl"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-medium text-[#6B7280]">
+                        Host updates
+                      </p>
+                      <h2
+                        id="announcement-history-title"
+                        className="font-display text-lg font-bold"
+                      >
+                        Announcements
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAnnouncementSheetOpen(false)}
+                      aria-label="Close announcements"
+                      className="h-9 w-9 rounded-full bg-[#F4F5F6] hover:bg-[#E5E7EB] flex items-center justify-center"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="overflow-y-auto space-y-2">
+                    {data.announcements.length > 0 ? (
+                      data.announcements.map((announcement) => (
+                        <article
+                          key={announcement.id}
+                          className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold">
+                              {announcement.title}
+                            </h3>
+                            {announcement.isPinned && (
+                              <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                Pinned
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs leading-relaxed text-[#4B5563]">
+                            {announcement.body}
+                          </p>
+                        </article>
+                      ))
+                    ) : (
+                      <p className="rounded-xl bg-[#F4F5F6] px-4 py-6 text-center text-sm text-[#6B7280]">
+                        No announcements yet.
+                      </p>
+                    )}
+                  </div>
+                </motion.section>
               </motion.div>
             )}
           </AnimatePresence>,

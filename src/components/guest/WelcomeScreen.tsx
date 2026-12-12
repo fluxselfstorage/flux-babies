@@ -4,8 +4,9 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { KeyRound, MapPin, Search, Users, X } from "lucide-react";
-import type { PublicEventOverviewDTO } from "@/lib/types";
+import type { InvitePreviewDTO, PublicEventOverviewDTO } from "@/lib/types";
 import { CountdownCard } from "@/components/guest/CountdownCard";
+import { CrackOpenInvite } from "@/components/guest/CrackOpenInvite";
 
 const INSIDE_STEPS = [
   "RSVP & drop 1 secret fun fact",
@@ -25,6 +26,9 @@ export function WelcomeScreen({
   const [pinCode, setPinCode] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [invitePreview, setInvitePreview] = useState<InvitePreviewDTO | null>(
+    null
+  );
 
   const filteredGuests = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -66,6 +70,11 @@ export function WelcomeScreen({
         setError(json.error ?? "Could not sign you in.");
         return;
       }
+      if (json.invitePreview) {
+        setSheetOpen(false);
+        setInvitePreview(json.invitePreview);
+        return;
+      }
       router.replace("/");
       router.refresh();
     } catch {
@@ -73,6 +82,15 @@ export function WelcomeScreen({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (invitePreview) {
+    return (
+      <CrackOpenInvite
+        preview={invitePreview}
+        alreadyAuthenticated
+      />
+    );
   }
 
   return (

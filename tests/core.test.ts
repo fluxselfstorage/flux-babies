@@ -714,6 +714,7 @@ test("lookupInvitePreview matches codes case-insensitively, returns only safe pr
   assert.ok(preview, "Should match DAV-404 case-insensitively with whitespace");
 
   const expectedKeys = [
+    "activeStageKey",
     "displayName",
     "dressCode",
     "eventDate",
@@ -732,6 +733,7 @@ test("lookupInvitePreview matches codes case-insensitively, returns only safe pr
   assert.equal(preview.inviteCode, "DAV-404");
   assert.equal(preview.displayName, "David");
   assert.equal(preview.firstName, "David");
+  assert.equal(preview.activeStageKey, seed.event.activeStageKey);
   assert.ok(preview.passNumber >= 1 && preview.passNumber <= preview.totalGuests);
   assert.equal(preview.totalGuests >= 11, true);
   assert.equal(preview.maxSongsPerGuest, 3);

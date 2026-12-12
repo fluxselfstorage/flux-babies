@@ -15,24 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { getSpotifyPlaylistEmbedUrl, parseSpotifyTrackId } from "@/lib/spotify";
-import type { GuestDashboardDTO, SongCategory } from "@/lib/types";
-
-const CATEGORIES: Array<{ key: SongCategory | "all"; label: string }> = [
-  { key: "all", label: "All" },
-  { key: "arrival", label: "Arrival" },
-  { key: "food", label: "Food" },
-  { key: "games", label: "Games" },
-  { key: "throwbacks", label: "Throwbacks" },
-  { key: "wind_down", label: "Wind-Down" },
-];
-
-const CATEGORY_LABEL: Record<SongCategory, string> = {
-  arrival: "Arrival",
-  food: "Food",
-  games: "Games",
-  throwbacks: "Throwback",
-  wind_down: "Wind-Down",
-};
+import type { GuestDashboardDTO } from "@/lib/types";
 
 export function PlaylistTab({
   data,
@@ -46,7 +29,6 @@ export function PlaylistTab({
     () => true,
     () => false
   );
-  const [filter, setFilter] = useState<SongCategory | "all">("all");
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const [spotifyUrl, setSpotifyUrl] = useState("");
@@ -54,7 +36,6 @@ export function PlaylistTab({
   const [artworkUrl, setArtworkUrl] = useState("");
   const [title, setTitle] = useState("");
   const [artist, setArtist] = useState("");
-  const [category, setCategory] = useState<SongCategory>("arrival");
   const [manualOpen, setManualOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolveNote, setResolveNote] = useState("");
@@ -67,18 +48,12 @@ export function PlaylistTab({
     [data.event.spotifyPlaylistUrl]
   );
 
-  const filteredSongs = useMemo(() => {
-    if (filter === "all") return data.playlist.approvedSongs;
-    return data.playlist.approvedSongs.filter((s) => s.category === filter);
-  }, [data.playlist.approvedSongs, filter]);
-
   function resetSheetForm() {
     setSpotifyUrl("");
     setSpotifyTrackId("");
     setArtworkUrl("");
     setTitle("");
     setArtist("");
-    setCategory("arrival");
     setManualOpen(false);
     setResolveNote("");
     setError("");
@@ -148,7 +123,7 @@ export function PlaylistTab({
         body: JSON.stringify({
           title: title.trim(),
           artist: artist.trim(),
-          category,
+          category: "games",
           spotifyUrl: spotifyUrl.trim(),
           spotifyTrackId: spotifyTrackId.trim(),
           artworkUrl: artworkUrl.trim(),
@@ -161,7 +136,7 @@ export function PlaylistTab({
       }
       resetSheetForm();
       setSheetOpen(false);
-      setToast("Song submitted! Waiting for host approval.");
+      setToast("Song locked in the crate!");
       setTimeout(() => setToast(""), 3500);
       await onRefresh();
     } catch {
@@ -181,9 +156,8 @@ export function PlaylistTab({
               Picnic Playlist
             </h2>
             <p className="text-xs text-white/75 leading-relaxed">
-              Add up to {data.event.maxSongsPerGuest} songs you love (
-              {data.playlist.remainingQuota} left). Nobody knows who picked
-              what.
+              {data.playlist.approvedSongs.length} songs locked in the crate —
+              nobody knows who picked what.
             </p>
           </div>
           <span className="rounded-full bg-white/12 px-2.5 py-1 text-xs font-semibold text-white shrink-0 tabular-nums">
@@ -309,28 +283,10 @@ export function PlaylistTab({
         </div>
       )}
 
-      {/* Category Filter Pills */}
-      <div className="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.key}
-            type="button"
-            onClick={() => setFilter(c.key)}
-            className={`shrink-0 h-8 rounded-full px-3.5 text-xs font-medium transition cursor-pointer ${
-              filter === c.key
-                ? "bg-[#0E2A1F] text-white"
-                : "bg-white text-[#4B5563] border border-[#E5E7EB] hover:bg-neutral-50"
-            }`}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-
       {/* Anonymous Playlist */}
-      {filteredSongs.length > 0 ? (
+      {data.playlist.approvedSongs.length > 0 ? (
         <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F3F4F6] overflow-hidden">
-          {filteredSongs.map((song, idx) => (
+          {data.playlist.approvedSongs.map((song, idx) => (
             <div
               key={song.id}
               className="px-4 py-3 flex items-center justify-between gap-3"
@@ -357,10 +313,6 @@ export function PlaylistTab({
                   </p>
                   <div className="flex items-center gap-1.5 text-xs text-[#6B7280] mt-0.5">
                     <span className="truncate">{song.artist}</span>
-                    <span>·</span>
-                    <span className="shrink-0">
-                      {CATEGORY_LABEL[song.category]}
-                    </span>
                     {song.isMine && (
                       <span className="rounded-full bg-emerald-50 text-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold shrink-0">
                         Yours
@@ -470,18 +422,31 @@ export function PlaylistTab({
                     {/* Clean Track Preview Card (No Sparkles / No Auto-Detected Badge) */}
                     {(title || artworkUrl) && (
                       <div className="rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] p-3 flex items-center gap-3">
-                        {artworkUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={artworkUrl}
-                            alt={title || "Song artwork"}
-                            className="h-12 w-12 rounded-lg object-cover shrink-0"
-                          />
-                        ) : (
-                          <div className="h-12 w-12 rounded-lg bg-[#0E2A1F]/10 text-[#0E2A1F] flex items-center justify-center shrink-0">
-                            <Music className="h-5 w-5" />
-                          </div>
-                        )}
+                        <div className="relative h-12 w-14 shrink-0">
+                          <motion.div
+                            animate={{ rotate: 360 }}
+                            transition={{
+                              repeat: Infinity,
+                              duration: 3.5,
+                              ease: "linear",
+                            }}
+                            className="absolute right-0 top-1 h-10 w-10 rounded-full border border-neutral-600 bg-[#171717] flex items-center justify-center"
+                          >
+                            <span className="h-2 w-2 rounded-full bg-[#F4F5F6]" />
+                          </motion.div>
+                          {artworkUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={artworkUrl}
+                              alt={title || "Song artwork"}
+                              className="relative z-10 h-12 w-12 rounded-lg object-cover"
+                            />
+                          ) : (
+                            <div className="relative z-10 h-12 w-12 rounded-lg bg-[#0E2A1F]/10 text-[#0E2A1F] flex items-center justify-center">
+                              <Music className="h-5 w-5" />
+                            </div>
+                          )}
+                        </div>
                         <div className="min-w-0 flex-1">
                           <p className="font-semibold text-sm text-[#111827] truncate">
                             {title || "Song Ready"}
@@ -498,29 +463,6 @@ export function PlaylistTab({
                         {resolveNote}
                       </p>
                     )}
-
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="song-cat"
-                        className="block text-xs font-medium text-[#4B5563]"
-                      >
-                        Moment
-                      </label>
-                      <select
-                        id="song-cat"
-                        value={category}
-                        onChange={(e) =>
-                          setCategory(e.target.value as SongCategory)
-                        }
-                        className="w-full h-11 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
-                      >
-                        <option value="arrival">Arrival &amp; Warm-Up</option>
-                        <option value="food">Food &amp; Chill</option>
-                        <option value="games">Games &amp; Energy</option>
-                        <option value="throwbacks">Throwbacks</option>
-                        <option value="wind_down">Wind-Down</option>
-                      </select>
-                    </div>
 
                     {!manualOpen ? (
                       <button

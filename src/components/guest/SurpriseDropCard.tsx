@@ -7,21 +7,19 @@ import type { GuestPublicDTO, SurprisePublicDTO } from "@/lib/types";
 
 export function SurpriseDropCard({
   surprise,
-  attendees,
+  checkedInGuests,
 }: {
   surprise: SurprisePublicDTO;
-  attendees: GuestPublicDTO[];
+  checkedInGuests: GuestPublicDTO[];
 }) {
   const needsRoulette =
-    surprise.targetType !== "all" && surprise.targetGuestNames.length > 0;
+    surprise.targetType === "random_guest" &&
+    checkedInGuests.length > 0 &&
+    surprise.targetGuestNames.length > 0;
   const [spinning, setSpinning] = useState(false);
   const [reelIdx, setReelIdx] = useState(0);
 
-  const poolNames = attendees
-    .filter((a) => Boolean(a.checkedInAt))
-    .map((a) => a.displayName);
-  const candidateNames =
-    poolNames.length > 0 ? poolNames : attendees.map((a) => a.displayName);
+  const candidateNames = checkedInGuests.map((guest) => guest.displayName);
 
   useEffect(() => {
     if (!needsRoulette) return;

@@ -139,22 +139,18 @@ export function PlaylistModPanel({
   return (
     <div className="space-y-5">
       {/* Pending Approval Queue */}
-      <section className={`${CARD_CLS} space-y-4`}>
-        <div>
-          <h2 className="font-display text-base font-bold text-neutral-900">
-            Pending Approval ({pendingSongs.length})
-          </h2>
-          <p className="text-xs text-neutral-500">
-            New songs submitted by guests appear here first before showing on
-            the picnic playlist.
-          </p>
-        </div>
+      {pendingSongs.length > 0 && (
+        <section className={`${CARD_CLS} space-y-4`}>
+          <div>
+            <h2 className="font-display text-base font-bold text-neutral-900">
+              Pending Approval ({pendingSongs.length})
+            </h2>
+            <p className="text-xs text-neutral-500">
+              New songs submitted by guests appear here first before showing on
+              the picnic playlist.
+            </p>
+          </div>
 
-        {pendingSongs.length === 0 ? (
-          <p className="text-xs text-neutral-500">
-            All caught up — no pending songs right now.
-          </p>
-        ) : (
           <div className="divide-y divide-neutral-100 border-t border-neutral-100">
             {pendingSongs.map((song) => (
               <div
@@ -207,8 +203,8 @@ export function PlaylistModPanel({
               </div>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Approved Songs + Copy Shuffled Links */}
       <section className={`${CARD_CLS} space-y-4`}>
@@ -236,17 +232,19 @@ export function PlaylistModPanel({
               )}
               {copiedLinks ? "Copied Links" : "Copy Shuffled Links"}
             </button>
-            <button
-              type="button"
-              disabled={syncing || approvedSongs.length === 0}
-              onClick={() => void handleSyncSpotify()}
-              className={BTN_SECONDARY}
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`}
-              />
-              {syncing ? "Syncing..." : "Sync to Spotify"}
-            </button>
+            {data.spotifyApiConfigured && (
+              <button
+                type="button"
+                disabled={syncing || approvedSongs.length === 0}
+                onClick={() => void handleSyncSpotify()}
+                className={BTN_SECONDARY}
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`}
+                />
+                {syncing ? "Syncing..." : "Sync to Spotify"}
+              </button>
+            )}
           </div>
         </div>
 

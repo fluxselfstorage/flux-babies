@@ -33,6 +33,7 @@ import {
   buildParkQuoteAdminDTOs,
   buildPollAdminDTOs,
   buildSongAdminDTOs,
+  buildInvitePreviewDTO,
   lookupInvitePreview,
   sanitizeGuestDashboard,
   sanitizePublicOverview,
@@ -354,6 +355,59 @@ export class DemoFileRepository implements EventRepository {
     return lookupInvitePreview(state.event, state.guests, inviteCode);
   }
 
+  async getInvitePreviewByGuestId(
+    guestId: string
+  ): Promise<InvitePreviewDTO | null> {
+    const state = loadState();
+    const matched = state.guests.find((guest) => guest.id === guestId);
+    return matched
+      ? {
+          ...buildInvitePreviewDTO(state.event, matched, state.guests),
+          inviteCode: "",
+        }
+      : null;
+  }
+
+  async verifyVenueGate(
+    gateCode: string
+  ): Promise<
+    | {
+        ok: true;
+        uncheckedGuests: Array<{ id: string; displayName: string }>;
+      }
+    | { ok: false; error: string; status: number }
+  > {
+    const state = loadState();
+    if (
+      gateCode.trim().toUpperCase() !==
+      state.event.venueGateCode.trim().toUpperCase()
+    ) {
+      return {
+        ok: false,
+        error:
+          "Invalid venue gate QR code. Scan the physical QR code at Ndubuisi Kanu Park.",
+        status: 403,
+      };
+    }
+    if (
+      !state.event.checkInOpen &&
+      state.event.activeStageKey === "before_arrival"
+    ) {
+      return {
+        ok: false,
+        error: "Park check-in has not been opened by the organiser yet.",
+        status: 403,
+      };
+    }
+    return {
+      ok: true,
+      uncheckedGuests: state.guests
+        .filter((guest) => !guest.checkedInAt)
+        .sort((a, b) => a.displayName.localeCompare(b.displayName))
+        .map(({ id, displayName }) => ({ id, displayName })),
+    };
+  }
+
   async authenticateGuestByInviteCode(
     inviteCode: string
   ): Promise<{ guest: GuestRecord; event: EventConfig } | null> {
@@ -574,7 +628,7 @@ export class DemoFileRepository implements EventRepository {
       spotifyTrackId: derivedTrackId,
       artworkUrl: (input.artworkUrl ?? "").trim(),
       category: input.category,
-      status: "pending",
+      status: "approved",
       createdAt: new Date().toISOString(),
     });
     logActivity(state, "guest", guest.displayName, "song_submitted", {
@@ -633,6 +687,11 @@ export class DemoFileRepository implements EventRepository {
       polls: buildPollAdminDTOs(state.polls, state.pollOptions, state.pollVotes),
       awards: buildAwardAdminDTOs(state.awards, state.awardVotes, guestsById),
       activityLogs: state.activityLogs.slice(0, 50),
+      spotifyApiConfigured: Boolean(
+        process.env.SPOTIFY_CLIENT_ID?.trim() &&
+          process.env.SPOTIFY_CLIENT_SECRET?.trim() &&
+          process.env.SPOTIFY_REFRESH_TOKEN?.trim()
+      ),
       syncedAt: new Date().toISOString(),
     };
   }

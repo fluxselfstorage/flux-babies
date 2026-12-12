@@ -41,7 +41,13 @@ const SPARK_PARTICLES: ReadonlyArray<{
 const CARDSTOCK_GRAIN_BG =
   "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E\")";
 
-export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
+export function CrackOpenInvite({
+  preview,
+  alreadyAuthenticated = false,
+}: {
+  preview: InvitePreviewDTO;
+  alreadyAuthenticated?: boolean;
+}) {
   const router = useRouter();
   const [phase, setPhase] = useState<InvitePhase>("sealed");
   const [entering, setEntering] = useState(false);
@@ -49,7 +55,6 @@ export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [maxDrag, setMaxDrag] = useState(212);
-  const draggedRef = useRef(false);
   const crackingRef = useRef(false);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -101,16 +106,6 @@ export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
     }, 190);
   }
 
-  function handleDragStart() {
-    draggedRef.current = false;
-  }
-
-  function handleDrag() {
-    if (Math.abs(dragX.get()) > 6) {
-      draggedRef.current = true;
-    }
-  }
-
   function handleDragEnd(_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) {
     if (crackingRef.current) return;
     const ratio = dragX.get() / Math.max(1, maxDrag);
@@ -121,19 +116,15 @@ export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
     animate(dragX, 0, { type: "spring", stiffness: 420, damping: 32 });
   }
 
-  function handleTapTrack() {
-    if (crackingRef.current) return;
-    if (draggedRef.current) {
-      draggedRef.current = false;
-      return;
-    }
-    triggerCrackOpen();
-  }
-
   async function handleEnterPass() {
     if (entering) return;
     setAuthError("");
     setEntering(true);
+    if (alreadyAuthenticated) {
+      router.replace("/");
+      router.refresh();
+      return;
+    }
     try {
       const res = await fetch("/api/guest/auth", {
         method: "POST",
@@ -161,6 +152,7 @@ export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
     Math.max(preview.totalGuests, preview.passNumber)
   ).padStart(2, "0");
   const passLabel = `PASS ${passNumStr} / ${totalGuestsStr}`;
+  const isEventDay = preview.activeStageKey !== "before_arrival";
 
   return (
     <div
@@ -198,34 +190,45 @@ export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
               </div>
             </div>
 
-            {/* Crystal-Clear 2-Step Guide */}
-            <div className="rounded-2xl bg-[#F8F6F1] border border-[#E8E4DA] p-3.5 space-y-2.5">
-              <div className="flex items-start gap-2.5">
-                <span className="h-5 w-5 rounded-full bg-[#0E2A1F] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
-                  1
-                </span>
+            {isEventDay ? (
+              <div className="rounded-2xl bg-[#F8F6F1] border border-[#E8E4DA] p-3.5 space-y-1.5">
+                <p className="text-xs font-bold text-[#0E2A1F]">
+                  Event-Day Pass
+                </p>
                 <p className="text-[13px] leading-snug text-[#111827]">
-                  <span className="font-bold text-[#0E2A1F]">
-                    Do now (2 mins):
-                  </span>{" "}
-                  Confirm RSVP, drop 1 secret fun fact, and add up to{" "}
-                  {preview.maxSongsPerGuest} songs to our picnic playlist.
+                  Today&apos;s the day — head to Ndubuisi Kanu Park and scan the
+                  Gate QR to unlock your secret mission, squad &amp; live games.
                 </p>
               </div>
-              <div className="h-px bg-[#E8E4DA]" />
-              <div className="flex items-start gap-2.5">
-                <span className="h-5 w-5 rounded-full bg-[#D6C292] text-[#0E2A1F] font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
-                  2
-                </span>
-                <p className="text-[13px] leading-snug text-[#111827]">
-                  <span className="font-bold text-[#0E2A1F]">
-                    On Dec 23 at the park:
-                  </span>{" "}
-                  Scan the park QR to unlock your secret mission, random squad,
-                  and live games.
-                </p>
+            ) : (
+              <div className="rounded-2xl bg-[#F8F6F1] border border-[#E8E4DA] p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <span className="h-5 w-5 rounded-full bg-[#0E2A1F] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    1
+                  </span>
+                  <p className="text-[13px] leading-snug text-[#111827]">
+                    <span className="font-bold text-[#0E2A1F]">
+                      Do now (2 mins):
+                    </span>{" "}
+                    Confirm RSVP, drop 1 secret fun fact, and add up to{" "}
+                    {preview.maxSongsPerGuest} songs to our picnic playlist.
+                  </p>
+                </div>
+                <div className="h-px bg-[#E8E4DA]" />
+                <div className="flex items-start gap-2.5">
+                  <span className="h-5 w-5 rounded-full bg-[#D6C292] text-[#0E2A1F] font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    2
+                  </span>
+                  <p className="text-[13px] leading-snug text-[#111827]">
+                    <span className="font-bold text-[#0E2A1F]">
+                      On Dec 23 at the park:
+                    </span>{" "}
+                    Scan the park QR to unlock your secret mission, random
+                    squad, and live games.
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
 
             {preview.dressCode && (
               <div className="flex items-start gap-2 text-xs text-[#4B5563] px-1">
@@ -365,26 +368,17 @@ export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
               className="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 h-[2px] bg-gradient-to-r from-[#D6C292] via-[#E7D8B1] to-[#7FB392]"
             />
 
-            {/* Draggable Pull-Tab Track + Tap Fallback */}
+            {/* Draggable Pull-Tab Track */}
             <div
               ref={trackRef}
-              onClick={handleTapTrack}
-              role="button"
-              tabIndex={0}
-              aria-label="Slide or tap to tear open invite"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  triggerCrackOpen();
-                }
-              }}
-              className="relative z-10 h-11 rounded-full bg-[#091D15] border border-[#D6C292]/30 flex items-center px-1.5 cursor-pointer"
+              aria-label="Slide to tear open invite"
+              className="relative z-10 h-11 rounded-full bg-[#091D15] border border-[#D6C292]/30 flex items-center px-1.5"
             >
               <motion.span
                 style={{ opacity: hintOpacity }}
                 className="pointer-events-none absolute inset-0 flex items-center justify-center pl-8 font-mono text-[11px] font-medium tracking-wider text-[#D6C292]"
               >
-                Slide or tap to tear open →
+                Slide to tear open →
               </motion.span>
 
               <motion.div
@@ -392,8 +386,6 @@ export function CrackOpenInvite({ preview }: { preview: InvitePreviewDTO }) {
                 dragConstraints={{ left: 0, right: maxDrag }}
                 dragElastic={0.04}
                 dragMomentum={false}
-                onDragStart={handleDragStart}
-                onDrag={handleDrag}
                 onDragEnd={handleDragEnd}
                 style={{ x: dragX }}
                 whileTap={{ scale: 0.96 }}

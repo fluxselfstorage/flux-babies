@@ -19,9 +19,10 @@ export function TeamRevealCard({
 }) {
   const [phase, setPhase] = useState<"idle" | "drumroll">("idle");
   const [cycleIndex, setCycleIndex] = useState(0);
+  const myTeamId = myTeam?.id;
 
   useEffect(() => {
-    if (!myTeam || !teamRevealKey) return;
+    if (!myTeamId || !teamRevealKey) return;
     const storageKey = `fb_seen_team_reveal_${teamRevealKey}`;
     let alreadySeen = false;
     try {
@@ -47,14 +48,14 @@ export function TeamRevealCard({
       } catch {
         // Ignore storage errors
       }
-    }, 1400);
+    }, 1500);
 
     return () => {
       clearTimeout(startTimer);
       clearInterval(ticker);
       clearTimeout(revealTimer);
     };
-  }, [myTeam, teamRevealKey]);
+  }, [myTeamId, teamRevealKey]);
 
   if (!myTeam) return null;
 

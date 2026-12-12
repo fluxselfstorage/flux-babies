@@ -653,6 +653,7 @@ export interface InvitePreviewDTO {
   dressCode: string;
   maxSongsPerGuest: number;
   rsvpStatus: RsvpStatus;
+  activeStageKey: StageKey;
 }
 
 export interface GuestDashboardDTO {
@@ -736,5 +737,6 @@ export interface AdminDashboardDTO {
   polls: PollAdminDTO[];
   awards: AwardAdminDTO[];
   activityLogs: ActivityLogRecord[];
+  spotifyApiConfigured: boolean;
   syncedAt: string;
 }

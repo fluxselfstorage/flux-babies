@@ -708,6 +708,7 @@ export function buildInvitePreviewDTO(
     dressCode: event.dressCode,
     maxSongsPerGuest: event.maxSongsPerGuest,
     rsvpStatus: guest.rsvpStatus,
+    activeStageKey: event.activeStageKey,
   };
 }
 

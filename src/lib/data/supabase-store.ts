@@ -29,6 +29,7 @@ import {
   buildParkQuoteAdminDTOs,
   buildPollAdminDTOs,
   buildSongAdminDTOs,
+  buildInvitePreviewDTO,
   lookupInvitePreview,
   sanitizeGuestDashboard,
   sanitizePublicOverview,
@@ -819,6 +820,75 @@ export class SupabaseRepository implements EventRepository {
     return lookupInvitePreview(event, list, inviteCode);
   }
 
+  async getInvitePreviewByGuestId(
+    guestId: string
+  ): Promise<InvitePreviewDTO | null> {
+    const event = await this.getPrimaryEvent();
+    const { data: rows, error } = await this.db
+      .from("event_guests")
+      .select("id, display_name, rsvp_status, created_at")
+      .eq("event_id", event.id);
+    if (error) {
+      throw new Error(`Failed to load invite preview guests: ${error.message}`);
+    }
+    const list = (rows ?? []).map((row) => ({
+      id: String(row.id),
+      displayName: String(row.display_name ?? ""),
+      inviteCode: "",
+      rsvpStatus: (row.rsvp_status as RsvpStatus) ?? "pending",
+      createdAt: String(row.created_at ?? ""),
+    }));
+    const matched = list.find((guest) => guest.id === guestId);
+    return matched ? buildInvitePreviewDTO(event, matched, list) : null;
+  }
+
+  async verifyVenueGate(
+    gateCode: string
+  ): Promise<
+    | {
+        ok: true;
+        uncheckedGuests: Array<{ id: string; displayName: string }>;
+      }
+    | { ok: false; error: string; status: number }
+  > {
+    const event = await this.getPrimaryEvent();
+    if (
+      gateCode.trim().toUpperCase() !==
+      event.venueGateCode.trim().toUpperCase()
+    ) {
+      return {
+        ok: false,
+        error:
+          "Invalid venue gate QR code. Scan the physical QR code at Ndubuisi Kanu Park.",
+        status: 403,
+      };
+    }
+    if (!event.checkInOpen && event.activeStageKey === "before_arrival") {
+      return {
+        ok: false,
+        error: "Park check-in has not been opened by the organiser yet.",
+        status: 403,
+      };
+    }
+
+    const { data: rows, error } = await this.db
+      .from("event_guests")
+      .select("id, display_name")
+      .eq("event_id", event.id)
+      .is("checked_in_at", null)
+      .order("display_name", { ascending: true });
+    if (error) {
+      throw new Error(`Failed to load unchecked guests: ${error.message}`);
+    }
+    return {
+      ok: true,
+      uncheckedGuests: (rows ?? []).map((row) => ({
+        id: String(row.id),
+        displayName: String(row.display_name ?? ""),
+      })),
+    };
+  }
+
   async authenticateGuestByInviteCode(
     inviteCode: string
   ): Promise<{ guest: GuestRecord; event: EventConfig } | null> {
@@ -1100,7 +1170,7 @@ export class SupabaseRepository implements EventRepository {
         spotify_track_id: derivedTrackId,
         artwork_url: (input.artworkUrl ?? "").trim(),
         category: input.category,
-        status: "pending",
+        status: "approved",
       })
       .select("id")
       .single();
@@ -1172,6 +1242,11 @@ export class SupabaseRepository implements EventRepository {
       ),
       awards: buildAwardAdminDTOs(bundle.awards, bundle.awardVotes, guestsById),
       activityLogs: bundle.activityLogs,
+      spotifyApiConfigured: Boolean(
+        process.env.SPOTIFY_CLIENT_ID?.trim() &&
+          process.env.SPOTIFY_CLIENT_SECRET?.trim() &&
+          process.env.SPOTIFY_REFRESH_TOKEN?.trim()
+      ),
       syncedAt: new Date().toISOString(),
     };
   }

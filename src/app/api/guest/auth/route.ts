@@ -79,6 +79,7 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     ok: true,
+    invitePreview: await repo.getInvitePreviewByGuestId(result.guest.id),
     guest: {
       id: result.guest.id,
       displayName: result.guest.displayName,

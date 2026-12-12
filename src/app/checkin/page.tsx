@@ -1,10 +1,17 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { CheckCircle2, KeyRound, Loader2, MapPin, QrCode } from "lucide-react";
+import {
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  MapPin,
+  QrCode,
+  Search,
+} from "lucide-react";
 import type { PublicEventOverviewDTO } from "@/lib/types";
 
 function VenueCheckinInner() {
@@ -21,9 +28,23 @@ function VenueCheckinInner() {
   );
   const [nickname, setNickname] = useState("");
   const [overview, setOverview] = useState<PublicEventOverviewDTO | null>(null);
+  const [uncheckedGuests, setUncheckedGuests] = useState<
+    Array<{ id: string; displayName: string }>
+  >([]);
+  const [pinFreeAllowed, setPinFreeAllowed] = useState(false);
+  const [showPinForm, setShowPinForm] = useState(false);
+  const [guestSearch, setGuestSearch] = useState("");
   const [selectedGuestId, setSelectedGuestId] = useState("");
   const [pinCode, setPinCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const filteredUncheckedGuests = useMemo(() => {
+    const query = guestSearch.trim().toLowerCase();
+    if (!query) return uncheckedGuests;
+    return uncheckedGuests.filter((guest) =>
+      guest.displayName.toLowerCase().includes(query)
+    );
+  }, [guestSearch, uncheckedGuests]);
 
   const runCheckinRequest = useCallback(async (code: string) => {
     const res = await fetch("/api/guest/checkin", {
@@ -32,7 +53,15 @@ function VenueCheckinInner() {
       body: JSON.stringify({ gateCode: code }),
     });
 
+    const json = await res.json().catch(() => ({}));
     if (res.status === 401) {
+      if (json.pinFreeAllowed) {
+        setPinFreeAllowed(true);
+        setShowPinForm(false);
+        setUncheckedGuests(
+          Array.isArray(json.uncheckedGuests) ? json.uncheckedGuests : []
+        );
+      }
       const pubRes = await fetch("/api/public/event", { cache: "no-store" });
       if (pubRes.ok) {
         setOverview((await pubRes.json()) as PublicEventOverviewDTO);
@@ -41,7 +70,6 @@ function VenueCheckinInner() {
       return;
     }
 
-    const json = await res.json();
     if (!res.ok) {
       setStatus("error");
       setMessage(json.error ?? "Park check-in failed.");
@@ -62,7 +90,15 @@ function VenueCheckinInner() {
         body: JSON.stringify({ gateCode }),
       });
       if (!active) return;
+      const json = await res.json().catch(() => ({}));
       if (res.status === 401) {
+        if (json.pinFreeAllowed) {
+          setPinFreeAllowed(true);
+          setShowPinForm(false);
+          setUncheckedGuests(
+            Array.isArray(json.uncheckedGuests) ? json.uncheckedGuests : []
+          );
+        }
         const pubRes = await fetch("/api/public/event", { cache: "no-store" });
         if (pubRes.ok && active) {
           setOverview((await pubRes.json()) as PublicEventOverviewDTO);
@@ -70,7 +106,6 @@ function VenueCheckinInner() {
         if (active) setStatus("needs_auth");
         return;
       }
-      const json = await res.json();
       if (!active) return;
       if (!res.ok) {
         setStatus("error");
@@ -84,6 +119,29 @@ function VenueCheckinInner() {
       active = false;
     };
   }, [gateCode]);
+
+  async function handlePinFreeCheckin(guestId: string) {
+    setSubmitting(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/guest/checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gateCode, guestId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMessage(json.error ?? "Park check-in failed.");
+        return;
+      }
+      setNickname(json.nickname ?? "");
+      setStatus("success");
+    } catch {
+      setMessage("Network error while checking in.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleSignInAndCheckin(e: React.FormEvent) {
     e.preventDefault();
@@ -159,7 +217,71 @@ function VenueCheckinInner() {
           </motion.div>
         )}
 
-        {status === "needs_auth" && (
+        {status === "needs_auth" && pinFreeAllowed && !showPinForm && (
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <h1 className="font-display text-lg font-bold">
+                Tap your name to check in
+              </h1>
+              <p className="text-xs text-[#6B7280]">
+                Park QR verified. Choose your name from the guests not yet
+                checked in.
+              </p>
+            </div>
+
+            <div className="relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280]" />
+              <input
+                type="search"
+                value={guestSearch}
+                onChange={(e) => setGuestSearch(e.target.value)}
+                placeholder="Search your name..."
+                aria-label="Search unchecked guests"
+                className="w-full h-11 rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] pl-10 pr-4 text-sm"
+              />
+            </div>
+
+            <div className="max-h-[45dvh] overflow-y-auto rounded-xl border border-[#E5E7EB] bg-white divide-y divide-[#F3F4F6]">
+              {filteredUncheckedGuests.map((guest) => (
+                <button
+                  key={guest.id}
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handlePinFreeCheckin(guest.id)}
+                  className="w-full min-h-12 px-4 py-3 text-left text-sm font-medium hover:bg-[#F9FAFB] disabled:opacity-50"
+                >
+                  {guest.displayName}
+                </button>
+              ))}
+              {filteredUncheckedGuests.length === 0 && (
+                <p className="px-4 py-5 text-center text-xs text-[#6B7280]">
+                  {uncheckedGuests.length === 0
+                    ? "Everyone is checked in."
+                    : "No unchecked guests match that name."}
+                </p>
+              )}
+            </div>
+
+            {message && (
+              <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-700">
+                {message}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowPinForm(true);
+                setMessage("");
+              }}
+              className="w-full text-xs font-medium text-[#6B7280] hover:text-[#0E2A1F] transition"
+            >
+              Already checked in? Sign in with PIN
+            </button>
+          </div>
+        )}
+
+        {status === "needs_auth" && (!pinFreeAllowed || showPinForm) && (
           <form onSubmit={handleSignInAndCheckin} className="space-y-4">
             <div className="space-y-1">
               <h1 className="font-display text-lg font-bold">
@@ -227,6 +349,19 @@ function VenueCheckinInner() {
               <KeyRound className="h-4 w-4 text-emerald-300" />
               {submitting ? "Checking in..." : "Sign In & Check In"}
             </button>
+
+            {pinFreeAllowed && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPinForm(false);
+                  setMessage("");
+                }}
+                className="w-full text-xs font-medium text-[#6B7280] hover:text-[#0E2A1F] transition"
+              >
+                Back to PIN-free check-in
+              </button>
+            )}
           </form>
         )}
 
