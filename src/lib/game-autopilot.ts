@@ -124,6 +124,21 @@ export function shouldAutoRevealRound(params: {
   return false;
 }
 
+export function canAutoAdvanceRevealedRound(
+  roundState: GameRoundState,
+  nowMs = Date.now()
+): boolean {
+  if (
+    !roundState.isRevealed ||
+    !roundState.autoPilot ||
+    !roundState.autoAdvanceAt
+  ) {
+    return false;
+  }
+  const advMs = Date.parse(roundState.autoAdvanceAt);
+  return !Number.isNaN(advMs) && nowMs + 500 >= advMs;
+}
+
 export function applyRoundReveal(params: {
   gameSlug: string;
   gameName: string;

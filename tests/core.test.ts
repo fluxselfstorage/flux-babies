@@ -36,6 +36,7 @@ import {
   AUTO_PILOT_VOTE_SECONDS,
   buildNextPromptRoundState,
   buildNextRoundTimers,
+  canAutoAdvanceRevealedRound,
   computeRoundScoreAwards,
   countEligibleResponses,
   shouldAutoRevealRound,
@@ -903,6 +904,26 @@ test("Auto-Pilot triggers reveal only when all checked-in guests vote or timer e
   );
 
   // Advancing increments roundNumber, clears votes/reveal, and starts fresh 35s timer
+  // AND cannot be triggered by guests before autoAdvanceAt expires
+  assert.equal(
+    canAutoAdvanceRevealedRound(nextRoundState, revealNow + 5_000),
+    false
+  );
+  assert.equal(
+    canAutoAdvanceRevealedRound(
+      { ...nextRoundState, autoPilot: false },
+      revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+    ),
+    false
+  );
+  assert.equal(
+    canAutoAdvanceRevealedRound(
+      nextRoundState,
+      revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+    ),
+    true
+  );
+
   const advancedState = buildNextPromptRoundState({
     game: wsiGame,
     currentRoundState: nextRoundState,

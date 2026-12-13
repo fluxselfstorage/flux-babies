@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowRight,
   Camera,
   Check,
   Disc3,
@@ -20,7 +19,6 @@ import type {
   MafiaRole,
 } from "@/lib/types";
 import {
-  AUTO_PILOT_REVEAL_PAUSE_SECONDS,
   AUTO_PILOT_VOTE_SECONDS,
   isAutoPilotVotingGame,
 } from "@/lib/game-autopilot";
@@ -90,7 +88,6 @@ function ActiveGameCard({
   onRefresh: () => Promise<void>;
 }) {
   const [submitting, setSubmitting] = useState(false);
-  const [advancing, setAdvancing] = useState(false);
   const [holding, setHolding] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
@@ -113,8 +110,6 @@ function ActiveGameCard({
       : activeGame.myChoice;
   const checkedInCrew = data.attendees.filter((a) => Boolean(a.checkedInAt));
   const voteCrew = checkedInCrew.length > 0 ? checkedInCrew : data.attendees;
-  const canAdvanceManually =
-    checkedInCrew.length === 0 || Boolean(data.self.checkedInAt);
 
   const activeDeadline = isVotingGame
     ? !activeGame.isRevealed
@@ -187,34 +182,6 @@ function ActiveGameCard({
     remainingMs,
     targetFireKey,
   ]);
-
-  async function handleManualAdvance() {
-    if (!activeGame.isRevealed || !canAdvanceManually || advancing) return;
-    setVoteError("");
-    setAdvancing(true);
-    try {
-      const res = await fetch("/api/games/advance", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId: activeGame.sessionId,
-          roundNumber: activeGame.roundNumber,
-          phase: "revealed",
-          manual: true,
-        }),
-      });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        setVoteError(json.error ?? "Could not advance to the next round.");
-        return;
-      }
-      await onRefresh();
-    } catch {
-      setVoteError("Network error while advancing round.");
-    } finally {
-      setAdvancing(false);
-    }
-  }
 
   async function submitChoice(choice: string, withHaptic = false) {
     if (activeGame.isRevealed) return;
@@ -844,53 +811,19 @@ function ActiveGameCard({
           )}
         </div>
       )}
-      {/* Auto-Pilot & Guest Self-Advance Next Round Control */}
-      {isVotingGame && activeGame.isRevealed && (
-        <div className="pt-1 space-y-2">
-          <button
-            type="button"
-            disabled={!canAdvanceManually || advancing}
-            onClick={() => void handleManualAdvance()}
-            className="relative w-full h-12 rounded-xl bg-[#0E2A1F] text-white font-semibold text-sm px-4 overflow-hidden inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition active:scale-[0.98]"
-          >
-            {activeGame.autoPilot &&
-              activeGame.autoAdvanceAt &&
-              remainingMs !== null && (
-                <span
-                  className="absolute inset-y-0 left-0 bg-white/15 transition-[width] duration-200"
-                  style={{
-                    width: `${Math.max(
-                      0,
-                      Math.min(
-                        100,
-                        100 -
-                          (remainingMs /
-                            (AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000)) *
-                            100
-                      )
-                    )}%`,
-                  }}
-                />
-              )}
-            <span className="relative z-10 inline-flex items-center gap-2">
-              <span>{advancing ? "Loading Next..." : "Next Round"}</span>
-              <ArrowRight className="h-4 w-4" />
-              {activeGame.autoPilot &&
-                activeGame.autoAdvanceAt &&
-                remainingMs !== null && (
-                  <span className="font-mono text-xs text-emerald-300 tabular-nums">
-                    · {Math.max(0, Math.ceil(remainingMs / 1000))}s
-                  </span>
-                )}
+      {/* Auto-Pilot Countdown Pill (non-clickable so nobody skips laughs early) */}
+      {isVotingGame &&
+        activeGame.isRevealed &&
+        activeGame.autoPilot &&
+        activeGame.autoAdvanceAt &&
+        remainingMs !== null && (
+          <div className="pt-1 flex justify-center">
+            <span className="inline-flex items-center gap-2 rounded-full bg-[#F4F5F6] border border-[#E5E7EB] px-4 py-2 text-xs font-medium text-[#4B5563] tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Next round in {Math.max(1, Math.ceil(remainingMs / 1000))}s...
             </span>
-          </button>
-          {!canAdvanceManually && (
-            <p className="text-[11px] text-center text-[#6B7280]">
-              Check in at the park to advance rounds.
-            </p>
-          )}
-        </div>
-      )}
+          </div>
+        )}
     </motion.div>
   );
 }

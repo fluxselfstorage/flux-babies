@@ -7,7 +7,6 @@ const schema = z.object({
   sessionId: z.string().min(1).max(120),
   roundNumber: z.number().int().min(1),
   phase: z.enum(["voting", "revealed"]),
-  manual: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {

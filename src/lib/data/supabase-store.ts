@@ -26,6 +26,7 @@ import {
   AUTO_PILOT_VOTE_SECONDS,
   buildNextPromptRoundState,
   buildNextRoundTimers,
+  canAutoAdvanceRevealedRound,
   isAutoPilotVotingGame,
   shouldAutoRevealRound,
 } from "@/lib/game-autopilot";
@@ -2407,24 +2408,19 @@ export class SupabaseRepository implements EventRepository {
         status: 409,
       };
     }
-    if (bundle.guests.some((g) => Boolean(g.checkedInAt)) && !guest.checkedInAt) {
+    if (!session.roundState.autoPilot) {
       return {
         ok: false,
-        error: "Check in at the park to advance rounds.",
-        status: 403,
+        error: "Auto-Pilot is paused — waiting for host.",
+        status: 409,
       };
     }
-    if (!input.manual) {
-      const advMs = session.roundState.autoAdvanceAt
-        ? Date.parse(session.roundState.autoAdvanceAt)
-        : NaN;
-      if (
-        !session.roundState.autoPilot ||
-        Number.isNaN(advMs) ||
-        Date.now() + 500 < advMs
-      ) {
-        return { ok: true, noop: true };
-      }
+    if (!canAutoAdvanceRevealedRound(session.roundState)) {
+      return {
+        ok: false,
+        error: "Hold on — next round starts when the countdown finishes.",
+        status: 409,
+      };
     }
 
     const nextState = buildNextPromptRoundState({
