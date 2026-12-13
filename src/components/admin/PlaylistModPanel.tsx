@@ -175,11 +175,7 @@ export function PlaylistModPanel({
                       {song.title} — {song.artist}
                     </p>
                     <p className="text-xs text-neutral-500">
-                      Submitted by{" "}
-                      <strong className="text-neutral-700">
-                        {song.submittedByName}
-                      </strong>{" "}
-                      · {song.category}
+                      Anonymous crew drop
                     </p>
                   </div>
                 </div>
@@ -284,10 +280,7 @@ export function PlaylistModPanel({
                     {song.title} — {song.artist}
                   </p>
                   <p className="text-xs text-neutral-500">
-                    {song.category} · Picked by{" "}
-                    <strong className="text-neutral-700">
-                      {song.submittedByName}
-                    </strong>
+                    Anonymous crew drop
                   </p>
                 </div>
               </div>

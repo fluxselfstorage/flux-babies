@@ -13,6 +13,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import type { AdminDashboardDTO } from "@/lib/types";
+import { isAutoPilotVotingGame } from "@/lib/game-autopilot";
 import {
   BTN_DESTRUCTIVE,
   BTN_ICON_SECONDARY,
@@ -37,6 +38,7 @@ export function GamesRunnerPanel({
   const [customA, setCustomA] = useState("");
   const [customB, setCustomB] = useState("");
   const [autoAward, setAutoAward] = useState(true);
+  const [defaultAutoPilot, setDefaultAutoPilot] = useState(true);
 
   const activeSession =
     data.gameSessions.find((s) => s.status === "active") ?? null;
@@ -45,6 +47,18 @@ export function GamesRunnerPanel({
     : null;
 
   const guestMap = new Map(data.guests.map((g) => [g.id, g.displayName]));
+  const checkedInGuests = data.guests.filter((g) => Boolean(g.checkedInAt));
+  const eligibleVoters =
+    checkedInGuests.length > 0 ? checkedInGuests : data.guests;
+  const eligibleVoterIds = new Set(eligibleVoters.map((g) => g.id));
+  const lockedInCount = activeSession
+    ? Object.keys(activeSession.roundState.responses).filter((id) =>
+        eligibleVoterIds.has(id)
+      ).length
+    : 0;
+  const isVotingActiveGame = Boolean(
+    activeGame && isAutoPilotVotingGame(activeGame.slug)
+  );
 
   const visiblePrompts = activeGame
     ? activeGame.prompts.filter(
@@ -93,6 +107,13 @@ export function GamesRunnerPanel({
       {/* Room Settings (Clean iOS Toggles) */}
       <section className={`${CARD_CLS} divide-y divide-neutral-100 py-3`}>
         <ToggleSwitch
+          label="Auto-Pilot Mode"
+          description="Auto-reveal when everyone votes or after 35s, then auto-advance rounds."
+          checked={defaultAutoPilot}
+          disabled={busy}
+          onChange={setDefaultAutoPilot}
+        />
+        <ToggleSwitch
           label="Spicy Questions"
           description="Include bolder prompts in Most Likely To, Unpopular Opinions, and Impostor."
           checked={data.event.includeSpicyPrompts}
@@ -117,8 +138,9 @@ export function GamesRunnerPanel({
             <div>
               <p className="text-xs font-semibold text-emerald-700">
                 Active Game ·{" "}
-                {Object.keys(activeSession.roundState.responses).length}{" "}
-                responses
+                {isVotingActiveGame
+                  ? `${lockedInCount} / ${eligibleVoters.length} locked in`
+                  : `${Object.keys(activeSession.roundState.responses).length} responses`}
               </p>
               <h2 className="font-display text-xl font-bold text-neutral-900">
                 {activeGame.name}
@@ -232,6 +254,23 @@ export function GamesRunnerPanel({
               </div>
             </div>
 
+            {isVotingActiveGame && (
+              <div className="rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5">
+                <ToggleSwitch
+                  label="Auto-Pilot Active"
+                  description="Auto-reveals when everyone locks in or after 35s, then moves to next round after 12s."
+                  checked={Boolean(activeSession.roundState.autoPilot)}
+                  disabled={busy}
+                  onChange={(next) =>
+                    void postGameAction({
+                      action: "set_autopilot",
+                      autoPilot: next,
+                    })
+                  }
+                />
+              </div>
+            )}
+
             {editingPrompt ? (
               <div className="space-y-3">
                 <div>
@@ -318,12 +357,18 @@ export function GamesRunnerPanel({
                 {activeGame.slug === "impostor" && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <p className="text-xs font-medium text-[#0E2A1F]">
-                      Host view — Impostor(s):{" "}
-                      <strong>
-                        {(activeSession.roundState.impostorIds ?? [])
-                          .map((id) => guestMap.get(id) ?? id)
-                          .join(" & ") || "None"}
-                      </strong>
+                      {activeSession.roundState.isRevealed ? (
+                        <>
+                          Impostor(s):{" "}
+                          <strong>
+                            {(activeSession.roundState.impostorIds ?? [])
+                              .map((id) => guestMap.get(id) ?? id)
+                              .join(" & ") || "None"}
+                          </strong>
+                        </>
+                      ) : (
+                        "Impostor(s) hidden until reveal (no host spoilers)"
+                      )}
                     </p>
                     <button
                       type="button"
@@ -342,12 +387,18 @@ export function GamesRunnerPanel({
                 {activeGame.slug === "who_said_it" &&
                   activeSession.roundState.whoSaidItAuthorId && (
                     <p className="text-xs font-medium text-[#0E2A1F]">
-                      Host view — Written by:{" "}
-                      <strong>
-                        {guestMap.get(
-                          activeSession.roundState.whoSaidItAuthorId
-                        )}
-                      </strong>
+                      {activeSession.roundState.isRevealed ? (
+                        <>
+                          Written by:{" "}
+                          <strong>
+                            {guestMap.get(
+                              activeSession.roundState.whoSaidItAuthorId
+                            )}
+                          </strong>
+                        </>
+                      ) : (
+                        "Author hidden until reveal (no host spoilers)"
+                      )}
                     </p>
                   )}
 
@@ -355,12 +406,18 @@ export function GamesRunnerPanel({
                   activeSession.roundState.trackSubmitterId && (
                     <div className="flex flex-wrap items-center gap-3 text-xs">
                       <p className="font-medium text-[#0E2A1F]">
-                        Host view — Picked by:{" "}
-                        <strong>
-                          {guestMap.get(
-                            activeSession.roundState.trackSubmitterId
-                          )}
-                        </strong>
+                        {activeSession.roundState.isRevealed ? (
+                          <>
+                            Picked by:{" "}
+                            <strong>
+                              {guestMap.get(
+                                activeSession.roundState.trackSubmitterId
+                              )}
+                            </strong>
+                          </>
+                        ) : (
+                          "Submitter hidden until reveal (no host spoilers)"
+                        )}
                       </p>
                       {activeSession.roundState.trackSpotifyUrl && (
                         <a
@@ -583,7 +640,11 @@ export function GamesRunnerPanel({
                   type="button"
                   disabled={busy || isRunning}
                   onClick={() =>
-                    void postGameAction({ action: "start", gameId: game.id })
+                    void postGameAction({
+                      action: "start",
+                      gameId: game.id,
+                      autoPilot: defaultAutoPilot,
+                    })
                   }
                   className={isRunning ? BTN_SECONDARY : BTN_PRIMARY}
                 >

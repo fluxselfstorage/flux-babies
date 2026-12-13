@@ -304,11 +304,8 @@ export function GuestsQrPanel({
                   </strong>
                 </p>
                 {guest.funFact && (
-                  <p className="text-xs text-neutral-600 bg-[#F4F5F6] rounded-lg px-2.5 py-1.5">
-                    <span className="font-medium text-neutral-800">
-                      Fun fact:
-                    </span>{" "}
-                    {guest.funFact}
+                  <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-0.5">
+                    Secret fun fact submitted ✓
                   </p>
                 )}
               </div>
