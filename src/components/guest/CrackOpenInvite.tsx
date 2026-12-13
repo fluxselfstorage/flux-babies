@@ -50,6 +50,7 @@ export function CrackOpenInvite({
 }) {
   const router = useRouter();
   const [phase, setPhase] = useState<InvitePhase>("sealed");
+  const [confirmedRead, setConfirmedRead] = useState(false);
   const [entering, setEntering] = useState(false);
   const [authError, setAuthError] = useState("");
 
@@ -208,23 +209,36 @@ export function CrackOpenInvite({
                   </span>
                   <p className="text-[13px] leading-snug text-[#111827]">
                     <span className="font-bold text-[#0E2A1F]">
-                      Do now (2 mins):
+                      RSVP &amp; Secret Fact:
                     </span>{" "}
-                    Confirm RSVP, drop 1 secret fun fact, and add up to{" "}
-                    {preview.maxSongsPerGuest} songs to our picnic playlist.
+                    Confirm you&apos;re in and drop 1 secret fact for{" "}
+                    <em>Who Said It?</em>.
+                  </p>
+                </div>
+                <div className="h-px bg-[#E8E4DA]" />
+                <div className="flex items-start gap-2.5">
+                  <span className="h-5 w-5 rounded-full bg-[#0E2A1F] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    2
+                  </span>
+                  <p className="text-[13px] leading-snug text-[#111827]">
+                    <span className="font-bold text-[#0E2A1F]">
+                      Pay Token:
+                    </span>{" "}
+                    Copy Ayomide&apos;s OPay account and send your receipt on
+                    WhatsApp.
                   </p>
                 </div>
                 <div className="h-px bg-[#E8E4DA]" />
                 <div className="flex items-start gap-2.5">
                   <span className="h-5 w-5 rounded-full bg-[#D6C292] text-[#0E2A1F] font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
-                    2
+                    3
                   </span>
                   <p className="text-[13px] leading-snug text-[#111827]">
                     <span className="font-bold text-[#0E2A1F]">
-                      On Dec 23 at the park:
+                      Playlist:
                     </span>{" "}
-                    Scan the park QR to unlock your secret mission, random
-                    squad, and live games.
+                    Add up to {preview.maxSongsPerGuest} songs (nobody knows
+                    who picked what).
                   </p>
                 </div>
               </div>
@@ -251,13 +265,33 @@ export function CrackOpenInvite({
             <button
               type="button"
               disabled={entering}
-              onClick={() => void handleEnterPass()}
-              className="w-full h-12 rounded-xl bg-[#0E2A1F] text-white font-display font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#163C2D] active:scale-[0.98] transition disabled:opacity-65 cursor-pointer"
+              onClick={() => {
+                if (!isEventDay && !confirmedRead) {
+                  try {
+                    navigator.vibrate?.(15);
+                  } catch {
+                    // Ignore vibration errors
+                  }
+                  setConfirmedRead(true);
+                  return;
+                }
+                void handleEnterPass();
+              }}
+              className={`w-full h-12 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-65 cursor-pointer ${
+                confirmedRead
+                  ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                  : "bg-[#0E2A1F] text-white hover:bg-[#163C2D]"
+              }`}
             >
               {entering ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Opening your pass...
+                </>
+              ) : confirmedRead && !isEventDay ? (
+                <>
+                  <span>Are you sure you read it?</span>
+                  <ArrowRight className="h-4 w-4" />
                 </>
               ) : (
                 <>

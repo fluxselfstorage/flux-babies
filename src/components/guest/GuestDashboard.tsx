@@ -899,11 +899,10 @@ export function GuestDashboard({
                         <p className="text-xs font-medium text-[#4B5563]">
                           Are you coming on Dec 23?
                         </p>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-2 gap-2">
                           {(
                             [
                               { val: "going", label: "I'm In" },
-                              { val: "maybe", label: "Maybe" },
                               { val: "not_going", label: "Out" },
                             ] as const
                           ).map((opt) => (
