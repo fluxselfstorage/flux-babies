@@ -91,9 +91,12 @@ export function GuestsQrPanel({
   }
 
   function buildWhatsappInvite(guest: GuestAdminDTO, pinHint?: string) {
+    const firstName =
+      guest.displayName.trim().split(/\s+/)[0] || guest.displayName;
     const link = `${origin}/join/${guest.inviteCode}`;
     const pinLine = pinHint ? `\nBackup PIN: ${pinHint}` : "";
-    return `Hey ${guest.displayName}! Here's your personal Flux Babies picnic link for Dec 23 at Ndubuisi Kanu Park: ${link}${pinLine}\n\nTap it to RSVP and add your 3 secret songs to the playlist!`;
+    const songCount = data.event.maxSongsPerGuest || 8;
+    return `Hey ${firstName}! Your personal pass for the Flux Babies picnic (Wed, Dec 23 · Ndubuisi Kanu Park) is ready:\n${link}${pinLine}\n\nOpen it to:\n1. Confirm RSVP + drop 1 secret fun fact\n2. Copy the OPay account for your picnic token\n3. Drop Spotify links to your top ${songCount} favorite songs (stays anonymous!)`;
   }
 
   async function handleAddGuest(e: React.FormEvent) {
