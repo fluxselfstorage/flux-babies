@@ -98,12 +98,15 @@ export function GuestDashboard({
   const [pwaTipDismissed, setPwaTipDismissed] = useState(false);
   const [announcementSheetOpen, setAnnouncementSheetOpen] = useState(false);
   const [seenAnnouncementIds, setSeenAnnouncementIds] = useState<string[]>([]);
+  const [payTokenOpened, setPayTokenOpened] = useState(false);
   const announcementStorageKey = `fb_seen_announcements_${data.self.id}`;
+  const payStorageKey = `fb_pay_opened_${data.self.id}`;
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem("fb_bring_checked");
       const dismissed = localStorage.getItem("fb_pwa_tip_dismissed") === "1";
+      const paySeen = localStorage.getItem(payStorageKey) === "1";
       const timer = setTimeout(() => {
         if (saved) {
           setCheckedItems(JSON.parse(saved) as Record<string, boolean>);
@@ -111,12 +114,15 @@ export function GuestDashboard({
         if (dismissed) {
           setPwaTipDismissed(true);
         }
+        if (paySeen) {
+          setPayTokenOpened(true);
+        }
       }, 0);
       return () => clearTimeout(timer);
     } catch {
       // Ignore storage error
     }
-  }, []);
+  }, [payStorageKey]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -171,6 +177,16 @@ export function GuestDashboard({
     data.event.maxSongsPerGuest - data.playlist.remainingQuota
   );
   const openPolls = data.polls.filter((p) => p.status === "open");
+  const guidedStep: "rsvp" | "pay" | "playlist" | null =
+    data.event.activeStageKey === "before_arrival"
+      ? data.self.rsvpStatus === "pending"
+        ? "rsvp"
+        : !payTokenOpened
+        ? "pay"
+        : songsUsed === 0
+        ? "playlist"
+        : null
+      : null;
 
   function openAnnouncementHistory() {
     const announcementIds = data.announcements.map(
@@ -377,7 +393,11 @@ export function GuestDashboard({
                         setFunFact(data.self.funFact);
                         setActiveModal("rsvp");
                       }}
-                      className="rounded-xl bg-[#F4F5F6] hover:bg-[#ECEEF0] p-3.5 text-left flex items-center gap-3 transition cursor-pointer"
+                      className={`rounded-xl p-3.5 text-left flex items-center gap-3 transition cursor-pointer ${
+                        guidedStep === "rsvp"
+                          ? "bg-emerald-50/70 border border-emerald-600/35 tile-guide-glow"
+                          : "bg-[#F4F5F6] hover:bg-[#ECEEF0] border border-transparent"
+                      }`}
                     >
                       <div className="h-10 w-10 rounded-xl bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center shrink-0">
                         <CheckCircle2 className="h-5 w-5" />
@@ -403,7 +423,11 @@ export function GuestDashboard({
                       type="button"
                       whileTap={{ scale: 0.97 }}
                       onClick={() => setTab("playlist")}
-                      className="rounded-xl bg-[#F4F5F6] hover:bg-[#ECEEF0] p-3.5 text-left flex items-center gap-3 transition cursor-pointer"
+                      className={`rounded-xl p-3.5 text-left flex items-center gap-3 transition cursor-pointer ${
+                        guidedStep === "playlist"
+                          ? "bg-emerald-50/70 border border-emerald-600/35 tile-guide-glow"
+                          : "bg-[#F4F5F6] hover:bg-[#ECEEF0] border border-transparent"
+                      }`}
                     >
                       <div className="h-10 w-10 rounded-xl bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center shrink-0">
                         <Music className="h-5 w-5" />
@@ -451,8 +475,20 @@ export function GuestDashboard({
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.97 }}
-                      onClick={() => setActiveModal("pay")}
-                      className="rounded-xl bg-[#F4F5F6] hover:bg-[#ECEEF0] p-3.5 text-left flex items-center gap-3 transition cursor-pointer"
+                      onClick={() => {
+                        setPayTokenOpened(true);
+                        try {
+                          localStorage.setItem(payStorageKey, "1");
+                        } catch {
+                          // Ignore storage error
+                        }
+                        setActiveModal("pay");
+                      }}
+                      className={`rounded-xl p-3.5 text-left flex items-center gap-3 transition cursor-pointer ${
+                        guidedStep === "pay"
+                          ? "bg-emerald-50/70 border border-emerald-600/35 tile-guide-glow"
+                          : "bg-[#F4F5F6] hover:bg-[#ECEEF0] border border-transparent"
+                      }`}
                     >
                       <div className="h-10 w-10 rounded-xl bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center shrink-0">
                         <Landmark className="h-5 w-5" />
@@ -864,7 +900,7 @@ export function GuestDashboard({
                           maxLength={280}
                           value={funFact}
                           onChange={(e) => setFunFact(e.target.value)}
-                          placeholder="Drop 1 random fact or hot take nobody knows about you..."
+                          placeholder="Drop 1 secret fact nobody knows about you..."
                           className="w-full rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] p-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
                         />
                       </div>
