@@ -118,7 +118,7 @@ export type SurpriseActionInput =
     };
 
 export type GameSessionActionInput =
-  | { action: "start"; gameId: string }
+  | { action: "start"; gameId: string; autoPilot?: boolean }
   | { action: "next_prompt" }
   | { action: "prev_prompt" }
   | {
@@ -135,6 +135,7 @@ export type GameSessionActionInput =
     }
   | { action: "hide_round" }
   | { action: "deal_roles" }
+  | { action: "set_autopilot"; autoPilot: boolean }
   | { action: "complete"; winnerSummary?: string };
 
 export type PollActionInput =
@@ -289,6 +290,19 @@ export interface EventRepository {
     guestId: string,
     choice: string
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }>;
+
+  advanceGameRound(
+    guestId: string,
+    input: {
+      sessionId: string;
+      roundNumber: number;
+      phase: "voting" | "revealed";
+      manual?: boolean;
+    }
+  ): Promise<
+    | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
+    | { ok: false; error: string; status: number }
+  >;
 
   mutateGameSession(
     adminName: string,

@@ -4,7 +4,11 @@ import { requireAdmin } from "@/lib/auth/guards";
 import { getRepository } from "@/lib/data";
 
 const sessionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("start"), gameId: z.string().min(1) }),
+  z.object({
+    action: z.literal("start"),
+    gameId: z.string().min(1),
+    autoPilot: z.boolean().optional(),
+  }),
   z.object({ action: z.literal("next_prompt") }),
   z.object({ action: z.literal("prev_prompt") }),
   z.object({
@@ -21,6 +25,7 @@ const sessionSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("hide_round") }),
   z.object({ action: z.literal("deal_roles") }),
+  z.object({ action: z.literal("set_autopilot"), autoPilot: z.boolean() }),
   z.object({
     action: z.literal("complete"),
     winnerSummary: z.string().max(200).optional(),

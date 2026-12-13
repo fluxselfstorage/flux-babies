@@ -38,6 +38,7 @@ import type {
   TeamWithMembersDTO,
 } from "../types";
 import { normalizeGuestName } from "../randomiser";
+import { getEligibleVoters } from "../game-autopilot";
 
 export function toGuestPublicDTO(
   guest: GuestRecord,
@@ -608,10 +609,13 @@ export function sanitizeActiveGameDTO(params: {
       ? rs.impostorTopic ?? impostorFallbackWord ?? undefined
       : undefined;
 
+  const eligibleVoters = getEligibleVoters([...guestsById.values()]).length;
+
   return {
     sessionId: session.id,
     game: publicGame,
     status: "active",
+    roundNumber: rs.roundNumber ?? 1,
     promptIndex: safeIdx,
     totalPrompts: effectiveTotalPrompts,
     currentPrompt,
@@ -623,6 +627,10 @@ export function sanitizeActiveGameDTO(params: {
     isRevealed,
     myChoice,
     totalResponses,
+    eligibleVoters,
+    autoPilot: Boolean(rs.autoPilot),
+    roundEndsAt: rs.roundEndsAt ?? null,
+    autoAdvanceAt: rs.autoAdvanceAt ?? null,
     ...(isRevealed ? { tally } : {}),
     ...(revealedAuthorName !== undefined ? { revealedAuthorName } : {}),
     ...(isRevealed && rs.correctChoice

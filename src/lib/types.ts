@@ -393,6 +393,7 @@ export interface GameRecord {
 }
 
 export interface GameRoundState {
+  roundNumber?: number;
   promptIndex: number;
   customPromptText?: string;
   customOptionA?: string;
@@ -414,6 +415,9 @@ export interface GameRoundState {
   rolesByGuestId?: Record<string, MafiaRole>;
   impostorTopic?: string;
   impostorIds?: string[];
+  autoPilot?: boolean;
+  roundEndsAt?: string | null;
+  autoAdvanceAt?: string | null;
 }
 
 export interface GameSessionRecord {
@@ -505,6 +509,7 @@ export interface ActiveGamePublicDTO {
   sessionId: string;
   game: GamePublicDTO;
   status: "active" | "completed";
+  roundNumber: number;
   promptIndex: number;
   totalPrompts: number;
   currentPrompt: Omit<GamePrompt, "answer"> | null;
@@ -520,6 +525,10 @@ export interface ActiveGamePublicDTO {
   isRevealed: boolean;
   myChoice: string | null;
   totalResponses: number;
+  eligibleVoters: number;
+  autoPilot: boolean;
+  roundEndsAt: string | null;
+  autoAdvanceAt: string | null;
   // Revealed-only fields (strictly undefined/null until isRevealed === true):
   tally?: Array<{ key: string; label: string; count: number }>;
   revealedAuthorName?: string | null;

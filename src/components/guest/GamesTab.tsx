@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
+  ArrowRight,
   Camera,
   Check,
   Disc3,
@@ -18,6 +19,11 @@ import type {
   GuestDashboardDTO,
   MafiaRole,
 } from "@/lib/types";
+import {
+  AUTO_PILOT_REVEAL_PAUSE_SECONDS,
+  AUTO_PILOT_VOTE_SECONDS,
+  isAutoPilotVotingGame,
+} from "@/lib/game-autopilot";
 import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { LivePollCard } from "@/components/guest/LivePollCard";
 
@@ -30,6 +36,50 @@ const MAFIA_POWER: Record<MafiaRole, string> = {
     "Read the room, spot the lies, and vote out the Mafia during the day.",
 };
 
+function CountdownRing({
+  remainingMs,
+  totalSeconds,
+}: {
+  remainingMs: number;
+  totalSeconds: number;
+}) {
+  const radius = 10;
+  const circumference = 2 * Math.PI * radius;
+  const secsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
+  const progress = Math.max(
+    0,
+    Math.min(1, remainingMs / (totalSeconds * 1000))
+  );
+  const strokeDashoffset = circumference * (1 - progress);
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F5F6] border border-[#E5E7EB] px-2 py-0.5 text-[11px] font-mono font-semibold text-[#0E2A1F] tabular-nums">
+      <svg className="h-4 w-4 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r={radius}
+          fill="none"
+          stroke="#E5E7EB"
+          strokeWidth="2.5"
+        />
+        <circle
+          cx="12"
+          cy="12"
+          r={radius}
+          fill="none"
+          stroke="#0E2A1F"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+        />
+      </svg>
+      <span>{secsLeft}s</span>
+    </span>
+  );
+}
+
 function ActiveGameCard({
   activeGame,
   data,
@@ -40,8 +90,11 @@ function ActiveGameCard({
   onRefresh: () => Promise<void>;
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
   const [holding, setHolding] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const firedKeyRef = useRef<string | null>(null);
   const [optimisticVote, setOptimisticVote] = useState<{
     roundKey: string;
     serverChoice: string | null;
@@ -51,7 +104,8 @@ function ActiveGameCard({
 
   const showPrivateCard = holding || pinned;
   const { game } = activeGame;
-  const roundKey = `${activeGame.sessionId}:${activeGame.promptIndex}`;
+  const isVotingGame = isAutoPilotVotingGame(game.slug);
+  const roundKey = `${activeGame.sessionId}:${activeGame.roundNumber}`;
   const selectedChoice =
     optimisticVote?.roundKey === roundKey &&
     optimisticVote.serverChoice === activeGame.myChoice
@@ -59,6 +113,108 @@ function ActiveGameCard({
       : activeGame.myChoice;
   const checkedInCrew = data.attendees.filter((a) => Boolean(a.checkedInAt));
   const voteCrew = checkedInCrew.length > 0 ? checkedInCrew : data.attendees;
+  const canAdvanceManually =
+    checkedInCrew.length === 0 || Boolean(data.self.checkedInAt);
+
+  const activeDeadline = isVotingGame
+    ? !activeGame.isRevealed
+      ? activeGame.roundEndsAt
+      : activeGame.autoAdvanceAt
+    : null;
+  const deadlineMs =
+    activeGame.autoPilot && activeDeadline ? Date.parse(activeDeadline) : NaN;
+  const hasValidDeadline =
+    activeGame.autoPilot &&
+    Boolean(activeDeadline) &&
+    !Number.isNaN(deadlineMs);
+  const remainingMs =
+    hasValidDeadline && nowMs !== null
+      ? Math.max(0, deadlineMs - nowMs)
+      : null;
+
+  const advancePhase: "voting" | "revealed" = !activeGame.isRevealed
+    ? "voting"
+    : "revealed";
+  const targetFireKey = `${activeGame.sessionId}:${activeGame.roundNumber}:${advancePhase}`;
+
+  useEffect(() => {
+    if (!hasValidDeadline) return;
+    const initTimer = window.setTimeout(() => setNowMs(Date.now()), 0);
+    const interval = window.setInterval(() => setNowMs(Date.now()), 250);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
+  }, [hasValidDeadline, activeDeadline]);
+
+  useEffect(() => {
+    if (!hasValidDeadline || remainingMs === null || remainingMs > 0) {
+      return;
+    }
+    if (firedKeyRef.current === targetFireKey) {
+      return;
+    }
+    const jitterMs = 150 + Math.floor(Math.random() * 500);
+    const timer = window.setTimeout(async () => {
+      if (firedKeyRef.current === targetFireKey) return;
+      firedKeyRef.current = targetFireKey;
+      try {
+        await fetch("/api/games/advance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: activeGame.sessionId,
+            roundNumber: activeGame.roundNumber,
+            phase: advancePhase,
+            manual: false,
+          }),
+        });
+        await onRefresh();
+      } catch {
+        firedKeyRef.current = null;
+      }
+    }, jitterMs);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    activeGame.roundNumber,
+    activeGame.sessionId,
+    advancePhase,
+    hasValidDeadline,
+    onRefresh,
+    remainingMs,
+    targetFireKey,
+  ]);
+
+  async function handleManualAdvance() {
+    if (!activeGame.isRevealed || !canAdvanceManually || advancing) return;
+    setVoteError("");
+    setAdvancing(true);
+    try {
+      const res = await fetch("/api/games/advance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: activeGame.sessionId,
+          roundNumber: activeGame.roundNumber,
+          phase: "revealed",
+          manual: true,
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setVoteError(json.error ?? "Could not advance to the next round.");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setVoteError("Network error while advancing round.");
+    } finally {
+      setAdvancing(false);
+    }
+  }
 
   async function submitChoice(choice: string, withHaptic = false) {
     if (activeGame.isRevealed) return;
@@ -93,7 +249,7 @@ function ActiveGameCard({
 
   return (
     <motion.div
-      key={`${activeGame.sessionId}-${activeGame.promptIndex}-${activeGame.isRevealed}`}
+      key={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.isRevealed}`}
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
@@ -104,10 +260,24 @@ function ActiveGameCard({
           <span className="h-2 w-2 rounded-full bg-emerald-500" />
           Live Game
         </span>
-        <span className="text-xs font-medium text-[#6B7280] tabular-nums">
-          {activeGame.totalResponses}{" "}
-          {activeGame.totalResponses === 1 ? "vote" : "votes"}
-        </span>
+        <div className="flex items-center gap-2">
+          {isVotingGame &&
+            activeGame.autoPilot &&
+            !activeGame.isRevealed &&
+            remainingMs !== null && (
+              <CountdownRing
+                remainingMs={remainingMs}
+                totalSeconds={AUTO_PILOT_VOTE_SECONDS}
+              />
+            )}
+          <span className="text-xs font-medium text-[#6B7280] tabular-nums">
+            {isVotingGame
+              ? `${activeGame.totalResponses} / ${activeGame.eligibleVoters} locked in`
+              : `${activeGame.totalResponses} ${
+                  activeGame.totalResponses === 1 ? "vote" : "votes"
+                }`}
+          </span>
+        </div>
       </div>
 
       <div>
@@ -671,6 +841,53 @@ function ActiveGameCard({
                 </p>
               </div>
             )
+          )}
+        </div>
+      )}
+      {/* Auto-Pilot & Guest Self-Advance Next Round Control */}
+      {isVotingGame && activeGame.isRevealed && (
+        <div className="pt-1 space-y-2">
+          <button
+            type="button"
+            disabled={!canAdvanceManually || advancing}
+            onClick={() => void handleManualAdvance()}
+            className="relative w-full h-12 rounded-xl bg-[#0E2A1F] text-white font-semibold text-sm px-4 overflow-hidden inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition active:scale-[0.98]"
+          >
+            {activeGame.autoPilot &&
+              activeGame.autoAdvanceAt &&
+              remainingMs !== null && (
+                <span
+                  className="absolute inset-y-0 left-0 bg-white/15 transition-[width] duration-200"
+                  style={{
+                    width: `${Math.max(
+                      0,
+                      Math.min(
+                        100,
+                        100 -
+                          (remainingMs /
+                            (AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000)) *
+                            100
+                      )
+                    )}%`,
+                  }}
+                />
+              )}
+            <span className="relative z-10 inline-flex items-center gap-2">
+              <span>{advancing ? "Loading Next..." : "Next Round"}</span>
+              <ArrowRight className="h-4 w-4" />
+              {activeGame.autoPilot &&
+                activeGame.autoAdvanceAt &&
+                remainingMs !== null && (
+                  <span className="font-mono text-xs text-emerald-300 tabular-nums">
+                    · {Math.max(0, Math.ceil(remainingMs / 1000))}s
+                  </span>
+                )}
+            </span>
+          </button>
+          {!canAdvanceManually && (
+            <p className="text-[11px] text-center text-[#6B7280]">
+              Check in at the park to advance rounds.
+            </p>
           )}
         </div>
       )}

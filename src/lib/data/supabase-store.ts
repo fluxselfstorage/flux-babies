@@ -9,7 +9,6 @@ import {
 } from "@/lib/auth/crypto";
 import {
   assignUniquePoolDrafts,
-  computeImpostorRoundAwards,
   dealImpostors,
   dealMafiaRoles,
   findSmallestTeamId,
@@ -21,6 +20,15 @@ import {
   pickWhoSaidItFact,
   shuffleArray,
 } from "@/lib/randomiser";
+import {
+  applyRoundReveal,
+  AUTO_PILOT_REVEAL_PAUSE_SECONDS,
+  AUTO_PILOT_VOTE_SECONDS,
+  buildNextPromptRoundState,
+  buildNextRoundTimers,
+  isAutoPilotVotingGame,
+  shouldAutoRevealRound,
+} from "@/lib/game-autopilot";
 import { parseSpotifyTrackId } from "@/lib/spotify";
 import {
   buildAwardAdminDTOs,
@@ -353,6 +361,7 @@ function mapGameSession(row: any): GameSessionRecord {
     status: row.status,
     winnerSummary: row.winner_summary ?? "",
     roundState: {
+      roundNumber: rs.roundNumber ?? 1,
       promptIndex: Number(rs.promptIndex ?? 0),
       customPromptText: rs.customPromptText,
       customOptionA: rs.customOptionA,
@@ -360,10 +369,23 @@ function mapGameSession(row: any): GameSessionRecord {
       spotlightGuestId: rs.spotlightGuestId,
       whoSaidItAuthorId: rs.whoSaidItAuthorId,
       whoSaidItQuote: rs.whoSaidItQuote,
+      trackSongId: rs.trackSongId,
+      trackTitle: rs.trackTitle,
+      trackArtist: rs.trackArtist,
+      trackSpotifyUrl: rs.trackSpotifyUrl,
+      trackSpotifyTrackId: rs.trackSpotifyTrackId,
+      trackArtworkUrl: rs.trackArtworkUrl,
+      trackSubmitterId: rs.trackSubmitterId,
       correctChoice: rs.correctChoice,
       isRevealed: Boolean(rs.isRevealed),
+      pointsAwarded: Boolean(rs.pointsAwarded),
       responses: (rs.responses ?? {}) as Record<string, string>,
       rolesByGuestId: rs.rolesByGuestId,
+      impostorTopic: rs.impostorTopic,
+      impostorIds: Array.isArray(rs.impostorIds) ? rs.impostorIds : undefined,
+      autoPilot: Boolean(rs.autoPilot),
+      roundEndsAt: rs.roundEndsAt ?? null,
+      autoAdvanceAt: rs.autoAdvanceAt ?? null,
     },
     startedAt: row.started_at ?? null,
     endedAt: row.ended_at ?? null,
@@ -2207,6 +2229,10 @@ export class SupabaseRepository implements EventRepository {
     guestId: string,
     choice: string
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+    const guest = await this.getGuestById(guestId);
+    if (!guest) {
+      return { ok: false, error: "Guest record not found.", status: 404 };
+    }
     const event = await this.getPrimaryEvent();
     const { data: sessionRow } = await this.db
       .from("game_sessions")
@@ -2221,19 +2247,213 @@ export class SupabaseRepository implements EventRepository {
     if (session.roundState.isRevealed) {
       return { ok: false, error: "Round results are already revealed!", status: 409 };
     }
-    const nextState: GameRoundState = {
+
+    let nextState: GameRoundState = {
       ...session.roundState,
       responses: {
         ...session.roundState.responses,
         [guestId]: choice.trim(),
       },
     };
+
+    const [{ data: gameRow }, { data: guestRows }] = await Promise.all([
+      this.db.from("games").select("*").eq("id", session.gameId).maybeSingle(),
+      this.db.from("event_guests").select("*").eq("event_id", event.id),
+    ]);
+    const game = gameRow ? mapGame(gameRow) : null;
+    const guests = (guestRows ?? []).map(mapGuest);
+
+    if (
+      game &&
+      shouldAutoRevealRound({
+        gameSlug: game.slug,
+        roundState: nextState,
+        guests,
+      })
+    ) {
+      const { nextRoundState, scoreAwards } = applyRoundReveal({
+        gameSlug: game.slug,
+        gameName: game.name,
+        roundState: nextState,
+        autoAwardPoints: true,
+      });
+      nextState = nextRoundState;
+      if (scoreAwards.length > 0) {
+        await this.db.from("game_scores").insert(
+          scoreAwards.map((a) => ({
+            event_id: event.id,
+            session_id: session.id,
+            guest_id: a.guestId,
+            points: a.points,
+            note: a.note,
+          }))
+        );
+      }
+      await this.logActivity(
+        event.id,
+        "system",
+        "Auto-Pilot",
+        "game_round_auto_revealed",
+        {
+          game: game.name,
+          roundNumber: nextRoundState.roundNumber ?? 1,
+        }
+      );
+    }
+
     await this.db
       .from("game_sessions")
       .update({ round_state: nextState })
       .eq("id", session.id);
     await this.bumpSyncVersion(event.id);
     return { ok: true };
+  }
+
+  async advanceGameRound(
+    guestId: string,
+    input: {
+      sessionId: string;
+      roundNumber: number;
+      phase: "voting" | "revealed";
+      manual?: boolean;
+    }
+  ): Promise<
+    | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
+    | { ok: false; error: string; status: number }
+  > {
+    const bundle = await this.loadFullBundle();
+    const eventId = bundle.event.id;
+    const guest = bundle.guests.find((g) => g.id === guestId);
+    if (!guest) {
+      return { ok: false, error: "Guest record not found.", status: 404 };
+    }
+
+    const session = bundle.gameSessions.find((s) => s.status === "active");
+    if (!session) {
+      return { ok: false, error: "No active game round right now.", status: 404 };
+    }
+
+    const currentRoundNumber = session.roundState.roundNumber ?? 1;
+    if (session.id !== input.sessionId || currentRoundNumber !== input.roundNumber) {
+      return { ok: true, noop: true };
+    }
+
+    const game = bundle.games.find((g) => g.id === session.gameId);
+    if (!game || !isAutoPilotVotingGame(game.slug)) {
+      return {
+        ok: false,
+        error: "This game does not use Auto-Pilot rounds.",
+        status: 400,
+      };
+    }
+
+    if (input.phase === "voting") {
+      if (session.roundState.isRevealed) {
+        return { ok: true, noop: true };
+      }
+      if (
+        !shouldAutoRevealRound({
+          gameSlug: game.slug,
+          roundState: session.roundState,
+          guests: bundle.guests,
+          nowMs: Date.now() + 500,
+        })
+      ) {
+        return { ok: false, error: "Voting round is still active.", status: 409 };
+      }
+
+      const { nextRoundState, scoreAwards } = applyRoundReveal({
+        gameSlug: game.slug,
+        gameName: game.name,
+        roundState: session.roundState,
+        autoAwardPoints: true,
+      });
+
+      if (scoreAwards.length > 0) {
+        await this.db.from("game_scores").insert(
+          scoreAwards.map((a) => ({
+            event_id: eventId,
+            session_id: session.id,
+            guest_id: a.guestId,
+            points: a.points,
+            note: a.note,
+          }))
+        );
+      }
+
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: nextRoundState })
+        .eq("id", session.id);
+
+      await this.logActivity(
+        eventId,
+        "system",
+        "Auto-Pilot",
+        "game_round_auto_revealed",
+        {
+          game: game.name,
+          roundNumber: nextRoundState.roundNumber ?? 1,
+        }
+      );
+      await this.bumpSyncVersion(eventId);
+      return { ok: true, actionTaken: "revealed" };
+    }
+
+    if (!session.roundState.isRevealed) {
+      return {
+        ok: false,
+        error: "Round results must be revealed before advancing.",
+        status: 409,
+      };
+    }
+    if (bundle.guests.some((g) => Boolean(g.checkedInAt)) && !guest.checkedInAt) {
+      return {
+        ok: false,
+        error: "Check in at the park to advance rounds.",
+        status: 403,
+      };
+    }
+    if (!input.manual) {
+      const advMs = session.roundState.autoAdvanceAt
+        ? Date.parse(session.roundState.autoAdvanceAt)
+        : NaN;
+      if (
+        !session.roundState.autoPilot ||
+        Number.isNaN(advMs) ||
+        Date.now() + 500 < advMs
+      ) {
+        return { ok: true, noop: true };
+      }
+    }
+
+    const nextState = buildNextPromptRoundState({
+      game,
+      currentRoundState: session.roundState,
+      guests: bundle.guests,
+      songs: bundle.songs,
+      includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+      delta: 1,
+    });
+
+    await this.db
+      .from("game_sessions")
+      .update({ round_state: nextState })
+      .eq("id", session.id);
+
+    await this.logActivity(
+      eventId,
+      "guest",
+      guest.displayName,
+      "game_round_advanced",
+      {
+        game: game.name,
+        roundNumber: nextState.roundNumber ?? 1,
+        manual: Boolean(input.manual),
+      }
+    );
+    await this.bumpSyncVersion(eventId);
+    return { ok: true, actionTaken: "advanced" };
   }
 
   async mutateGameSession(
@@ -2276,7 +2496,11 @@ export class SupabaseRepository implements EventRepository {
       const impostorIds =
         game.slug === "impostor" ? dealImpostors(bundle.guests) : undefined;
 
+      const autoPilot = input.autoPilot ?? isAutoPilotVotingGame(game.slug);
+      const timers = buildNextRoundTimers(game.slug, autoPilot);
+
       const roundState: GameRoundState = {
+        roundNumber: 1,
         promptIndex: 0,
         spotlightGuestId:
           game.slug === "two_truths" ? defaultSpotlight : undefined,
@@ -2295,6 +2519,7 @@ export class SupabaseRepository implements EventRepository {
         rolesByGuestId: roles,
         impostorTopic,
         impostorIds,
+        ...timers,
       };
       await this.db.from("game_sessions").insert({
         event_id: eventId,
@@ -2306,6 +2531,7 @@ export class SupabaseRepository implements EventRepository {
       });
       await this.logActivity(eventId, "admin", adminName, "game_started", {
         game: game.name,
+        autoPilot: timers.autoPilot,
       });
       await this.bumpSyncVersion(eventId);
       return;
@@ -2314,59 +2540,19 @@ export class SupabaseRepository implements EventRepository {
     const session = bundle.gameSessions.find((s) => s.status === "active");
     if (!session) throw new Error("No active game session.");
     const game = bundle.games.find((g) => g.id === session.gameId);
-    const visiblePrompts = game
-      ? game.prompts.filter(
-          (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
-        )
-      : [];
 
     let nextState = { ...session.roundState };
 
     if (input.action === "next_prompt" || input.action === "prev_prompt") {
-      const delta = input.action === "next_prompt" ? 1 : -1;
-      const nextIdx =
-        visiblePrompts.length > 0
-          ? (session.roundState.promptIndex + delta + visiblePrompts.length) %
-            visiblePrompts.length
-          : 0;
-      const wsi =
-        game?.slug === "who_said_it"
-          ? pickWhoSaidItFact(bundle.guests, session.roundState.whoSaidItAuthorId)
-          : null;
-      const wdt =
-        game?.slug === "who_dropped_track"
-          ? pickWhoDroppedTrack(bundle.songs, session.roundState.trackSongId)
-          : null;
-      const nextImpostorTopic =
-        game?.slug === "impostor"
-          ? visiblePrompts[nextIdx]?.text ?? game.prompts[nextIdx]?.text
-          : session.roundState.impostorTopic;
-      const nextImpostorIds =
-        game?.slug === "impostor"
-          ? dealImpostors(bundle.guests)
-          : session.roundState.impostorIds;
-      nextState = {
-        ...nextState,
-        promptIndex: nextIdx,
-        customPromptText: undefined,
-        customOptionA: undefined,
-        customOptionB: undefined,
-        whoSaidItAuthorId: wsi?.authorId,
-        whoSaidItQuote: wsi?.quote,
-        trackSongId: wdt?.songId,
-        trackTitle: wdt?.title,
-        trackArtist: wdt?.artist,
-        trackSpotifyUrl: wdt?.spotifyUrl,
-        trackSpotifyTrackId: wdt?.spotifyTrackId,
-        trackArtworkUrl: wdt?.artworkUrl,
-        trackSubmitterId: wdt?.submitterGuestId,
-        impostorTopic: nextImpostorTopic,
-        impostorIds: nextImpostorIds,
-        correctChoice: undefined,
-        isRevealed: false,
-        pointsAwarded: false,
-        responses: {},
-      };
+      if (!game) throw new Error("Game not found.");
+      nextState = buildNextPromptRoundState({
+        game,
+        currentRoundState: session.roundState,
+        guests: bundle.guests,
+        songs: bundle.songs,
+        includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+        delta: input.action === "next_prompt" ? 1 : -1,
+      });
     } else if (input.action === "edit_prompt") {
       if (game?.slug === "impostor") {
         nextState.impostorTopic = input.customPromptText.trim();
@@ -2378,60 +2564,39 @@ export class SupabaseRepository implements EventRepository {
       if (input.customOptionB !== undefined)
         nextState.customOptionB = input.customOptionB.trim();
     } else if (input.action === "set_spotlight") {
-      nextState.spotlightGuestId = input.guestId;
-      nextState.isRevealed = false;
-      nextState.pointsAwarded = false;
-      nextState.correctChoice = undefined;
-      nextState.responses = {};
+      const timers = buildNextRoundTimers(
+        game?.slug ?? "",
+        Boolean(session.roundState.autoPilot)
+      );
+      nextState = {
+        ...nextState,
+        roundNumber: (session.roundState.roundNumber ?? 1) + 1,
+        spotlightGuestId: input.guestId,
+        isRevealed: false,
+        pointsAwarded: false,
+        correctChoice: undefined,
+        responses: {},
+        ...timers,
+      };
     } else if (input.action === "reveal_round") {
-      nextState.isRevealed = true;
-      if (input.correctChoice) nextState.correctChoice = input.correctChoice;
-      const winningAnswer =
-        input.correctChoice ??
-        (game?.slug === "who_said_it"
-          ? session.roundState.whoSaidItAuthorId
-          : game?.slug === "who_dropped_track"
-          ? session.roundState.trackSubmitterId
-          : undefined);
-      if (
-        input.autoAwardPoints &&
-        !session.roundState.pointsAwarded &&
-        game?.slug === "impostor" &&
-        session.roundState.impostorIds?.length
-      ) {
-        const awards = computeImpostorRoundAwards(
-          session.roundState.impostorIds,
-          session.roundState.responses
-        );
-        const rows = awards.map((a) => ({
-          event_id: eventId,
-          session_id: session.id,
-          guest_id: a.guestId,
-          points: a.points,
-          note: a.note,
-        }));
-        if (rows.length > 0) {
-          await this.db.from("game_scores").insert(rows);
-          nextState.pointsAwarded = true;
-        }
-      } else if (
-        input.autoAwardPoints &&
-        !session.roundState.pointsAwarded &&
-        winningAnswer
-      ) {
-        const rows = Object.entries(session.roundState.responses)
-          .filter(([, resp]) => resp === winningAnswer)
-          .map(([gId]) => ({
+      const { nextRoundState, scoreAwards } = applyRoundReveal({
+        gameSlug: game?.slug ?? "",
+        gameName: game?.name ?? "Game",
+        roundState: session.roundState,
+        correctChoiceOverride: input.correctChoice,
+        autoAwardPoints: Boolean(input.autoAwardPoints),
+      });
+      nextState = nextRoundState;
+      if (scoreAwards.length > 0) {
+        await this.db.from("game_scores").insert(
+          scoreAwards.map((a) => ({
             event_id: eventId,
             session_id: session.id,
-            guest_id: gId,
-            points: 10,
-            note: `${game?.name ?? "Game"} correct guess`,
-          }));
-        if (rows.length > 0) {
-          await this.db.from("game_scores").insert(rows);
-          nextState.pointsAwarded = true;
-        }
+            guest_id: a.guestId,
+            points: a.points,
+            note: a.note,
+          }))
+        );
       }
       await this.logActivity(
         eventId,
@@ -2442,17 +2607,54 @@ export class SupabaseRepository implements EventRepository {
       );
     } else if (input.action === "hide_round") {
       nextState.isRevealed = false;
+      nextState.roundEndsAt = null;
+      nextState.autoAdvanceAt = null;
     } else if (input.action === "deal_roles") {
       if (game?.slug === "impostor") {
-        nextState.impostorIds = dealImpostors(bundle.guests);
-        nextState.responses = {};
-        nextState.isRevealed = false;
-        nextState.pointsAwarded = false;
+        const timers = buildNextRoundTimers(
+          "impostor",
+          Boolean(session.roundState.autoPilot)
+        );
+        nextState = {
+          ...nextState,
+          roundNumber: (session.roundState.roundNumber ?? 1) + 1,
+          impostorIds: dealImpostors(bundle.guests),
+          responses: {},
+          isRevealed: false,
+          pointsAwarded: false,
+          ...timers,
+        };
         await this.logActivity(eventId, "admin", adminName, "impostors_dealt");
       } else {
         nextState.rolesByGuestId = dealMafiaRoles(bundle.guests);
         await this.logActivity(eventId, "admin", adminName, "mafia_roles_dealt");
       }
+    } else if (input.action === "set_autopilot") {
+      const isVoting = Boolean(game && isAutoPilotVotingGame(game.slug));
+      nextState.autoPilot = input.autoPilot;
+      if (input.autoPilot && isVoting) {
+        if (!session.roundState.isRevealed) {
+          nextState.roundEndsAt = new Date(
+            Date.now() + AUTO_PILOT_VOTE_SECONDS * 1000
+          ).toISOString();
+          nextState.autoAdvanceAt = null;
+        } else {
+          nextState.roundEndsAt = null;
+          nextState.autoAdvanceAt = new Date(
+            Date.now() + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+          ).toISOString();
+        }
+      } else {
+        nextState.roundEndsAt = null;
+        nextState.autoAdvanceAt = null;
+      }
+      await this.logActivity(
+        eventId,
+        "admin",
+        adminName,
+        "game_autopilot_toggled",
+        { game: game?.name ?? "", autoPilot: input.autoPilot }
+      );
     } else if (input.action === "complete") {
       await this.db
         .from("game_sessions")

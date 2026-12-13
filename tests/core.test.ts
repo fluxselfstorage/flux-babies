@@ -30,6 +30,16 @@ import {
   parseSpotifyPlaylistId,
   parseSpotifyTrackId,
 } from "../src/lib/spotify";
+import {
+  applyRoundReveal,
+  AUTO_PILOT_REVEAL_PAUSE_SECONDS,
+  AUTO_PILOT_VOTE_SECONDS,
+  buildNextPromptRoundState,
+  buildNextRoundTimers,
+  computeRoundScoreAwards,
+  countEligibleResponses,
+  shouldAutoRevealRound,
+} from "../src/lib/game-autopilot";
 
 test("PIN hashing and timing-safe verification", () => {
   const hash = hashPin("1234");
@@ -746,4 +756,225 @@ test("lookupInvitePreview matches codes case-insensitively, returns only safe pr
 
   assert.equal(lookupInvitePreview(seed.event, seed.guests, "NOPE-999"), null);
   assert.equal(lookupInvitePreview(seed.event, seed.guests, "   "), null);
+});
+
+test("Auto-Pilot triggers reveal only when all checked-in guests vote or timer expires, never leaks hidden answers pre-reveal, and awards points idempotently", () => {
+  const seed = createDemoSeedState();
+  const guests = seed.guests.slice(0, 4).map((g, i) => ({
+    ...g,
+    checkedInAt: i < 2 ? new Date().toISOString() : null, // 2 checked in, 2 unchecked
+  }));
+  const [checkedA, checkedB, uncheckedC] = guests;
+
+  const wsiGame = seed.games.find((g) => g.slug === "who_said_it")!;
+  const baseRound = {
+    roundNumber: 1,
+    promptIndex: 0,
+    whoSaidItAuthorId: checkedB.id,
+    whoSaidItQuote: "I once lost my car keys inside the fridge.",
+    isRevealed: false,
+    pointsAwarded: false,
+    responses: { [checkedA.id]: checkedB.id },
+    ...buildNextRoundTimers("who_said_it", true, 1_000_000),
+  };
+
+  // Only 1 of 2 checked-in guests voted -> must NOT auto-reveal yet
+  assert.deepEqual(countEligibleResponses(baseRound.responses, guests), {
+    lockedIn: 1,
+    totalEligible: 2,
+  });
+  assert.equal(
+    shouldAutoRevealRound({
+      gameSlug: "who_said_it",
+      roundState: baseRound,
+      guests,
+      nowMs: 1_010_000,
+    }),
+    false
+  );
+
+  // Even if an unchecked guest somehow responded, still 1 of 2 checked-in -> must stay hidden
+  const withUncheckedVote = {
+    ...baseRound,
+    responses: { ...baseRound.responses, [uncheckedC.id]: checkedA.id },
+  };
+  assert.equal(
+    shouldAutoRevealRound({
+      gameSlug: "who_said_it",
+      roundState: withUncheckedVote,
+      guests,
+      nowMs: 1_010_000,
+    }),
+    false
+  );
+
+  // Pre-reveal DTO check: zero leak of author or tally, accurate locked-in/eligible counts
+  const hiddenDto = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: checkedA,
+    allGuests: guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    games: seed.games,
+    gameSessions: [
+      {
+        id: "gs-auto-1",
+        eventId: seed.event.id,
+        gameId: wsiGame.id,
+        status: "active",
+        winnerSummary: "",
+        roundState: baseRound,
+        startedAt: new Date(1_000_000).toISOString(),
+        endedAt: null,
+      },
+    ],
+  });
+  assert.equal(hiddenDto.activeGame?.roundNumber, 1);
+  assert.equal(hiddenDto.activeGame?.eligibleVoters, 2);
+  assert.equal(hiddenDto.activeGame?.totalResponses, 1);
+  assert.equal(hiddenDto.activeGame?.autoPilot, true);
+  assert.equal(hiddenDto.activeGame?.revealedAuthorName, undefined);
+  assert.equal(hiddenDto.activeGame?.tally, undefined);
+  assert.equal("whoSaidItAuthorId" in (hiddenDto.activeGame ?? {}), false);
+
+  // Final checked-in guest votes -> triggers auto-reveal immediately
+  const allVotedRound = {
+    ...baseRound,
+    responses: { ...baseRound.responses, [checkedB.id]: checkedA.id },
+  };
+  assert.equal(
+    shouldAutoRevealRound({
+      gameSlug: "who_said_it",
+      roundState: allVotedRound,
+      guests,
+      nowMs: 1_010_000,
+    }),
+    true
+  );
+
+  // Timer expiry also triggers auto-reveal even without all votes
+  assert.equal(
+    shouldAutoRevealRound({
+      gameSlug: "who_said_it",
+      roundState: baseRound,
+      guests,
+      nowMs: 1_000_000 + AUTO_PILOT_VOTE_SECONDS * 1000,
+    }),
+    true
+  );
+
+  // applyRoundReveal sets isRevealed=true, autoAdvanceAt=+12s, clears roundEndsAt, awards +10 once
+  const revealNow = 1_020_000;
+  const { nextRoundState, scoreAwards } = applyRoundReveal({
+    gameSlug: "who_said_it",
+    gameName: wsiGame.name,
+    roundState: allVotedRound,
+    autoAwardPoints: true,
+    nowMs: revealNow,
+  });
+  assert.equal(nextRoundState.isRevealed, true);
+  assert.equal(nextRoundState.pointsAwarded, true);
+  assert.equal(nextRoundState.roundEndsAt, null);
+  assert.equal(
+    nextRoundState.autoAdvanceAt,
+    new Date(revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000).toISOString()
+  );
+  assert.deepEqual(scoreAwards, [
+    {
+      guestId: checkedA.id,
+      points: 10,
+      note: `${wsiGame.name} correct guess`,
+    },
+  ]);
+
+  // Idempotent guard: repeated call after pointsAwarded must NOT double-award
+  assert.deepEqual(
+    computeRoundScoreAwards({
+      gameSlug: "who_said_it",
+      gameName: wsiGame.name,
+      roundState: nextRoundState,
+    }),
+    []
+  );
+
+  // Advancing increments roundNumber, clears votes/reveal, and starts fresh 35s timer
+  const advancedState = buildNextPromptRoundState({
+    game: wsiGame,
+    currentRoundState: nextRoundState,
+    guests,
+    songs: seed.songs,
+    includeSpicyPrompts: true,
+    delta: 1,
+    nowMs: 1_035_000,
+  });
+  assert.equal(advancedState.roundNumber, 2);
+  assert.equal(advancedState.isRevealed, false);
+  assert.equal(advancedState.pointsAwarded, false);
+  assert.deepEqual(advancedState.responses, {});
+  assert.equal(advancedState.autoAdvanceAt, null);
+  assert.equal(
+    advancedState.roundEndsAt,
+    new Date(1_035_000 + AUTO_PILOT_VOTE_SECONDS * 1000).toISOString()
+  );
+});
+
+test("Auto-Pilot awards points cleanly for two_truths, who_dropped_track, and impostor", () => {
+  const twoTruthsAwards = computeRoundScoreAwards({
+    gameSlug: "two_truths",
+    gameName: "Two Truths & a Lie",
+    correctChoiceOverride: "2",
+    roundState: {
+      promptIndex: 0,
+      isRevealed: false,
+      responses: { g1: "2", g2: "1", g3: "2" },
+    },
+  });
+  assert.deepEqual(twoTruthsAwards, [
+    { guestId: "g1", points: 10, note: "Two Truths & a Lie correct guess" },
+    { guestId: "g3", points: 10, note: "Two Truths & a Lie correct guess" },
+  ]);
+
+  const trackAwards = computeRoundScoreAwards({
+    gameSlug: "who_dropped_track",
+    gameName: "Who Dropped This Track?",
+    roundState: {
+      promptIndex: 0,
+      trackSubmitterId: "g2",
+      isRevealed: false,
+      responses: { g1: "g2", g2: "g1" },
+    },
+  });
+  assert.deepEqual(trackAwards, [
+    {
+      guestId: "g1",
+      points: 10,
+      note: "Who Dropped This Track? correct guess",
+    },
+  ]);
+
+  const impostorReveal = applyRoundReveal({
+    gameSlug: "impostor",
+    gameName: "Impostor (Undercover)",
+    roundState: {
+      roundNumber: 1,
+      promptIndex: 0,
+      impostorIds: ["imp-1"],
+      impostorTopic: "Owambe",
+      isRevealed: false,
+      autoPilot: true,
+      responses: { "crew-1": "imp-1", "imp-1": "crew-1" },
+    },
+    autoAwardPoints: true,
+    nowMs: 2_000_000,
+  });
+  assert.equal(impostorReveal.nextRoundState.isRevealed, true);
+  assert.equal(impostorReveal.nextRoundState.pointsAwarded, true);
+  assert.deepEqual(impostorReveal.scoreAwards, [
+    { guestId: "crew-1", points: 10, note: "Impostor spotted" },
+  ]);
 });
