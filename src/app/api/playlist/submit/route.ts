@@ -10,16 +10,14 @@ const songSchema = z.object({
   spotifyUrl: z
     .string()
     .trim()
+    .min(1, "Please paste a valid Spotify track link.")
     .max(300)
-    .optional()
-    .default("")
     .refine(
       (val) =>
-        val === "" ||
         val.startsWith("https://open.spotify.com/") ||
         val.startsWith("https://spotify.link/") ||
         val.startsWith("spotify:track:"),
-      "If provided, link must be a valid Spotify URL"
+      "Link must be a valid Spotify track URL"
     ),
   spotifyTrackId: z.string().trim().max(40).optional().default(""),
   artworkUrl: z

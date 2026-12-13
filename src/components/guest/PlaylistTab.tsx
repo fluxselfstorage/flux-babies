@@ -388,7 +388,7 @@ export function PlaylistTab({
                         htmlFor="song-spotify"
                         className="block text-xs font-medium text-[#4B5563]"
                       >
-                        Spotify Track Link
+                        Spotify Track Link <span className="text-red-600">*</span>
                       </label>
                       <div className="flex gap-2">
                         <div className="relative flex-1">
@@ -396,6 +396,7 @@ export function PlaylistTab({
                           <input
                             id="song-spotify"
                             type="url"
+                            required
                             value={spotifyUrl}
                             onChange={(e) => {
                               const next = e.target.value;

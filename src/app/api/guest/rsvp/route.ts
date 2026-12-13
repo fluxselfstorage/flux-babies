@@ -21,6 +21,16 @@ export async function POST(req: Request) {
     );
   }
 
+  if (
+    parsed.data.rsvpStatus === "going" &&
+    !(parsed.data.funFact ?? "").trim()
+  ) {
+    return NextResponse.json(
+      { error: "Please drop 1 secret fun fact before confirming RSVP." },
+      { status: 400 }
+    );
+  }
+
   const repo = getRepository();
   await repo.updateGuestRsvp(
     auth.guest.id,

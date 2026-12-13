@@ -94,6 +94,7 @@ export function GuestDashboard({
   const [funFact, setFunFact] = useState(data.self.funFact);
   const [savingRsvp, setSavingRsvp] = useState(false);
   const [rsvpSaved, setRsvpSaved] = useState(false);
+  const [rsvpError, setRsvpError] = useState("");
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [pwaTipDismissed, setPwaTipDismissed] = useState(false);
   const [announcementSheetOpen, setAnnouncementSheetOpen] = useState(false);
@@ -206,6 +207,11 @@ export function GuestDashboard({
 
   async function handleSaveRsvp(e: React.FormEvent) {
     e.preventDefault();
+    setRsvpError("");
+    if (rsvpStatus === "going" && !funFact.trim()) {
+      setRsvpError("Please drop 1 secret fun fact before confirming.");
+      return;
+    }
     setSavingRsvp(true);
     try {
       const res = await fetch("/api/guest/rsvp", {
@@ -213,14 +219,17 @@ export function GuestDashboard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rsvpStatus, funFact }),
       });
-      if (res.ok) {
-        setRsvpSaved(true);
-        await refresh();
-        setTimeout(() => {
-          setRsvpSaved(false);
-          setActiveModal(null);
-        }, 1200);
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        setRsvpError(json.error ?? "Could not save RSVP.");
+        return;
       }
+      setRsvpSaved(true);
+      await refresh();
+      setTimeout(() => {
+        setRsvpSaved(false);
+        setActiveModal(null);
+      }, 1200);
     } finally {
       setSavingRsvp(false);
     }
@@ -929,6 +938,9 @@ export function GuestDashboard({
                         >
                           <span>
                             1 secret fun fact (used for Who Said It?)
+                            {rsvpStatus === "going" && (
+                              <span className="text-red-600 ml-0.5">*</span>
+                            )}
                           </span>
                           <span className="inline-flex items-center gap-1 text-[11px] text-[#0E2A1F] font-semibold">
                             <Lock className="h-3 w-3" /> Private
@@ -938,11 +950,20 @@ export function GuestDashboard({
                           id="modal-fun-fact"
                           rows={3}
                           maxLength={280}
+                          required={rsvpStatus === "going"}
                           value={funFact}
-                          onChange={(e) => setFunFact(e.target.value)}
+                          onChange={(e) => {
+                            setFunFact(e.target.value);
+                            if (rsvpError) setRsvpError("");
+                          }}
                           placeholder="Drop 1 secret fact nobody knows about you..."
                           className="w-full rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] p-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E2A1F]"
                         />
+                        {rsvpError && (
+                          <p className="text-xs font-medium text-red-600">
+                            {rsvpError}
+                          </p>
+                        )}
                       </div>
 
                       <button
