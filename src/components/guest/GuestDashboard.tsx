@@ -382,7 +382,48 @@ export function GuestDashboard({
                 </section>
 
                 {/* 2. 4-Tile Quick Actions Grid (OPay-Style White Card) */}
-                <section className="rounded-2xl bg-white border border-[#E5E7EB] p-3">
+                <section className="rounded-2xl bg-white border border-[#E5E7EB] p-3 space-y-2.5">
+                  {data.event.activeStageKey === "before_arrival" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (guidedStep === "rsvp") {
+                          setRsvpStatus(data.self.rsvpStatus);
+                          setFunFact(data.self.funFact);
+                          setActiveModal("rsvp");
+                        } else if (guidedStep === "pay") {
+                          setPayTokenOpened(true);
+                          try {
+                            localStorage.setItem(payStorageKey, "1");
+                          } catch {
+                            // Ignore storage error
+                          }
+                          setActiveModal("pay");
+                        } else if (guidedStep === "playlist") {
+                          setTab("playlist");
+                        }
+                      }}
+                      disabled={!guidedStep}
+                      className={`w-full rounded-xl px-3 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition ${
+                        guidedStep
+                          ? "bg-emerald-50 text-[#0E2A1F] border border-emerald-200 cursor-pointer hover:bg-emerald-100/70"
+                          : "bg-[#F4F5F6] text-emerald-700 border border-[#E5E7EB]"
+                      }`}
+                    >
+                      <span className="truncate">
+                        {guidedStep === "rsvp"
+                          ? "Step 1 of 3 · Tap RSVP to confirm you're coming"
+                          : guidedStep === "pay"
+                          ? "Step 2 of 3 · Copy Ayomide's OPay to send your token"
+                          : guidedStep === "playlist"
+                          ? `Step 3 of 3 · Add your ${data.event.maxSongsPerGuest} songs to the Playlist`
+                          : "You're all set for Dec 23 ✓"}
+                      </span>
+                      {guidedStep && (
+                        <span className="shrink-0 text-emerald-700">→</span>
+                      )}
+                    </button>
+                  )}
                   <div className="grid grid-cols-2 gap-2.5">
                     {/* Tile 1: RSVP */}
                     <motion.button
