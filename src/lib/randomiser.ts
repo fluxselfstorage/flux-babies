@@ -1,4 +1,5 @@
 import type {
+  GamePrompt,
   GuestRecord,
   MafiaRole,
   PairingMemberRecord,
@@ -161,9 +162,20 @@ function scoreGroupsAgainstHistory(
   return repeats;
 }
 
+const FEMALE_FIRST_NAMES = new Set(["araoluwa", "favour", "oluwajoba"]);
+
+function isFemaleCohortGuest(guest: GuestRecord): boolean {
+  const norm = normalizeGuestName(guest.displayName);
+  if (norm === "ayomide aderotoye") return true;
+  const first = norm.split(" ")[0] ?? "";
+  return FEMALE_FIRST_NAMES.has(first);
+}
+
 /**
  * Generates random pairs or small groups from checked-in guests,
  * running randomized trials to minimize repeated pairings from past rounds.
+ * When groupSize === 2 for a mixed cohort where female guests are fewer than
+ * male guests, builds balanced mixed pairs/trios (e.g. 4F + 6M -> 2 pairs + 2 trios).
  */
 export function generateSmartPairings(
   guests: GuestRecord[],
@@ -189,17 +201,34 @@ export function generateSmartPairings(
   let bestGroups: string[][] = [];
   let bestScore = Infinity;
 
+  const females = eligible.filter(isFemaleCohortGuest);
+  const males = eligible.filter((g) => !isFemaleCohortGuest(g));
+  const useMixedGroups =
+    size === 2 &&
+    females.length >= 2 &&
+    males.length >= 2 &&
+    females.length < males.length;
+
   const trials = 160;
   for (let t = 0; t < trials; t += 1) {
-    const shuffled = shuffleArray(eligible.map((g) => g.id));
-    const groups: string[][] = [];
-    for (let i = 0; i < shuffled.length; i += size) {
-      groups.push(shuffled.slice(i, i + size));
-    }
-    // Avoid a lone 1-person remainder by folding into previous group
-    if (groups.length > 1 && groups[groups.length - 1].length === 1) {
-      const lone = groups.pop()!;
-      groups[groups.length - 1].push(lone[0]);
+    let groups: string[][] = [];
+    if (useMixedGroups) {
+      const shuffledF = shuffleArray(females.map((g) => g.id));
+      const shuffledM = shuffleArray(males.map((g) => g.id));
+      groups = shuffledF.map((fId, idx) => [fId, shuffledM[idx]]);
+      for (let i = shuffledF.length; i < shuffledM.length; i += 1) {
+        groups[i % groups.length].push(shuffledM[i]);
+      }
+    } else {
+      const shuffled = shuffleArray(eligible.map((g) => g.id));
+      for (let i = 0; i < shuffled.length; i += size) {
+        groups.push(shuffled.slice(i, i + size));
+      }
+      // Avoid a lone 1-person remainder by folding into previous group
+      if (groups.length > 1 && groups[groups.length - 1].length === 1) {
+        const lone = groups.pop()!;
+        groups[groups.length - 1].push(lone[0]);
+      }
     }
     const repeats = scoreGroupsAgainstHistory(groups, pastPairs);
     if (repeats < bestScore) {
@@ -372,27 +401,76 @@ export function computeImpostorRoundAwards(
   return awards;
 }
 
+const AUTHOR_ALIASES: Record<string, string> = {
+  amuza: "akorede",
+  febi: "favour",
+  joba: "oluwajoba",
+  bolaji: "abolaji",
+  ara: "araoluwa",
+};
+
+function matchGuestByAuthorName(
+  guests: GuestRecord[],
+  authorName: string
+): GuestRecord | undefined {
+  const norm = normalizeGuestName(authorName);
+  if (!norm) return undefined;
+  const exact = guests.find((g) => normalizeGuestName(g.displayName) === norm);
+  if (exact) return exact;
+  const mapped = AUTHOR_ALIASES[norm] ?? norm;
+  const firstToken = mapped.split(" ")[0];
+  return guests.find((g) => {
+    const gNorm = normalizeGuestName(g.displayName);
+    return gNorm === mapped || gNorm.split(" ")[0] === firstToken;
+  });
+}
+
 /**
- * Picks an anonymous RSVP Secret Ammo (funFact) from checked-in guests
- * (falling back to any guest with a funFact if needed).
+ * Picks an anonymous quote from RSVP Secret Ammo (funFact) and/or Flux WhatsApp
+ * group chat prompts, avoiding repeating the previous author when possible.
  */
 export function pickWhoSaidItFact(
   guests: GuestRecord[],
-  excludeAuthorId?: string
-): { authorId: string; quote: string } | null {
+  excludeAuthorId?: string,
+  groupChatPrompts?: GamePrompt[]
+): { authorId: string; quote: string; source: "rsvp" | "group_chat" } | null {
+  const pool: Array<{
+    authorId: string;
+    quote: string;
+    source: "rsvp" | "group_chat";
+  }> = [];
+
   const checkedInWithFact = guests.filter(
     (g) => Boolean(g.checkedInAt) && g.funFact.trim().length > 0
   );
   const anyWithFact = guests.filter((g) => g.funFact.trim().length > 0);
-  const basePool = checkedInWithFact.length > 0 ? checkedInWithFact : anyWithFact;
-  if (basePool.length === 0) return null;
+  const rsvpSource = checkedInWithFact.length > 0 ? checkedInWithFact : anyWithFact;
+  for (const g of rsvpSource) {
+    pool.push({ authorId: g.id, quote: g.funFact.trim(), source: "rsvp" });
+  }
+
+  if (groupChatPrompts && groupChatPrompts.length > 0) {
+    for (const p of groupChatPrompts) {
+      if (!p.authorName || !p.text.trim()) continue;
+      const matched = matchGuestByAuthorName(guests, p.authorName);
+      if (matched) {
+        pool.push({
+          authorId: matched.id,
+          quote: p.text.trim(),
+          source: "group_chat",
+        });
+      }
+    }
+  }
+
+  if (pool.length === 0) return null;
 
   const filtered =
-    basePool.length > 1 && excludeAuthorId
-      ? basePool.filter((g) => g.id !== excludeAuthorId)
-      : basePool;
-  const chosen = shuffleArray(filtered)[0];
-  return chosen ? { authorId: chosen.id, quote: chosen.funFact.trim() } : null;
+    pool.length > 1 && excludeAuthorId
+      ? pool.filter((item) => item.authorId !== excludeAuthorId)
+      : pool;
+  const chosen = shuffleArray(filtered.length > 0 ? filtered : pool)[0];
+  return chosen ?? null;
 }
 
 /**

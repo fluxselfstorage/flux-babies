@@ -296,13 +296,18 @@ export interface EventRepository {
     input: {
       sessionId: string;
       roundNumber: number;
-      phase: "voting" | "revealed";
+      phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades";
       manual?: boolean;
     }
   ): Promise<
     | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
     | { ok: false; error: string; status: number }
   >;
+
+  startGameAsGuest(
+    guestId: string,
+    gameId: string
+  ): Promise<{ ok: true } | { ok: false; error: string; status: number }>;
 
   mutateGameSession(
     adminName: string,

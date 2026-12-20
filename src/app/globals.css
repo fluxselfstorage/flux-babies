@@ -1,13 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  --canvas: #f4f5f6;
+  --canvas: #f7f5f0;
   --surface: #ffffff;
-  --border: #e5e7eb;
+  --border: #e7e3da;
   --brand-950: #091d15;
   --brand-900: #0e2a1f;
   --brand-800: #163c2d;
   --brand-accent: #10b981;
+  --warm-amber: #d97706;
+  --warm-cream: #fbf7ee;
   --ink-900: #111827;
   --ink-600: #4b5563;
 }
@@ -21,7 +23,7 @@
 html,
 body {
   overscroll-behavior-y: contain;
-  background-color: #f4f5f6;
+  background-color: #f7f5f0;
   color: #111827;
 }
 
@@ -89,6 +91,20 @@ body {
 
 .tile-guide-glow {
   animation: tile-guide-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes gentle-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.gentle-float {
+  animation: gentle-float 4s ease-in-out infinite;
 }
 
 @media print {

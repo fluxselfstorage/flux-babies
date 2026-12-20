@@ -38,9 +38,19 @@ import {
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
   computeRoundScoreAwards,
+  computeTriviaAwards,
   countEligibleResponses,
+  handleCharadesAction,
+  initCharadesState,
+  initMafiaState,
+  resolveImpostorLastShotPhase,
+  resolveImpostorVotePhase,
   shouldAutoRevealRound,
+  submitMafiaAction,
 } from "../src/lib/game-autopilot";
+import { CURATED_SECRET_MISSIONS } from "../src/lib/data/games-library";
+import { pickWhoSaidItFact } from "../src/lib/randomiser";
+import { sanitizeActiveGameDTO } from "../src/lib/data/dto";
 
 test("PIN hashing and timing-safe verification", () => {
   const hash = hashPin("1234");
@@ -87,10 +97,12 @@ test("Balanced teams include only checked-in guests and preserve locks", () => {
 
 test("Smart pairings minimize repeated pairs across rounds", () => {
   const seed = createDemoSeedState();
-  const checkedIn = seed.guests.slice(0, 6);
-  for (const g of checkedIn) {
-    g.checkedInAt = new Date().toISOString();
-  }
+  const checkedIn = seed.guests.slice(0, 6).map((g, i) => ({
+    ...g,
+    displayName: `Player ${i + 1}`,
+    normalizedName: `player ${i + 1}`,
+    checkedInAt: new Date().toISOString(),
+  }));
   const round1 = generateSmartPairings(checkedIn, 2, []);
   assert.equal(round1.groups.length, 3);
 
@@ -300,9 +312,13 @@ test("Pass 2 DTO sanitization strips unrevealed Who Said It authors, Mafia roles
   assert.equal(dto1.leaderboard.individuals.length, 0);
   assert.equal(dto1.awards[0].winnerName, null);
 
-  // Trivia answers must never appear in guest gamesLibrary
+  // Trivia answer keys must never appear in guest gamesLibrary
   const trivia = dto1.gamesLibrary.find((g) => g.slug === "lagos_trivia")!;
-  assert.equal(JSON.stringify(trivia).includes("Tax planning"), false);
+  assert.ok(trivia.prompts.length >= 25);
+  assert.equal(
+    trivia.prompts.some((p) => "answer" in p || "authorName" in p),
+    false
+  );
 
   // Case 2: Mafia secret role only returns viewer's own role
   const dto2 = sanitizeGuestDashboard({
@@ -595,6 +611,7 @@ test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secre
   assert.deepEqual(impostorDto.activeGame?.impostorCard, {
     isImpostor: true,
     word: null,
+    categoryHint: impostorGame.prompts[3]?.categoryHint ?? null,
   });
   assert.equal(
     JSON.stringify(impostorDto.activeGame).includes("Third Mainland Bridge"),
@@ -611,6 +628,7 @@ test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secre
   assert.deepEqual(crewDto.activeGame?.impostorCard, {
     isImpostor: false,
     word: "Third Mainland Bridge",
+    categoryHint: null,
   });
   assert.equal(crewDto.activeGame?.revealedImpostorNames, undefined);
   assert.equal("impostorIds" in (crewDto.activeGame ?? {}), false);
@@ -997,5 +1015,436 @@ test("Auto-Pilot awards points cleanly for two_truths, who_dropped_track, and im
   assert.equal(impostorReveal.nextRoundState.pointsAwarded, true);
   assert.deepEqual(impostorReveal.scoreAwards, [
     { guestId: "crew-1", points: 10, note: "Impostor spotted" },
+  ]);
+});
+
+test("10-game library removes #10/#11 and upgrades prompt depths cleanly", () => {
+  assert.equal(CURATED_GAMES_LIBRARY.length, 10);
+  const slugs = new Set(CURATED_GAMES_LIBRARY.map((g) => g.slug));
+  assert.equal(slugs.has("music_guessing"), false);
+  assert.equal(slugs.has("photo_scavenger"), false);
+  assert.equal(CURATED_SECRET_MISSIONS.length, 14);
+
+  const bySlug = new Map(CURATED_GAMES_LIBRARY.map((g) => [g.slug, g]));
+  assert.equal(bySlug.get("most_likely_to")?.prompts.length, 25);
+  assert.equal(bySlug.get("would_you_rather")?.prompts.length, 16);
+  assert.equal(bySlug.get("who_said_it")?.prompts.length, 10);
+  assert.equal(bySlug.get("impostor")?.prompts.length, 25);
+  assert.ok(
+    bySlug.get("impostor")!.prompts.every((p) => Boolean(p.categoryHint)),
+    "Every Impostor word must include a categoryHint"
+  );
+  assert.equal(bySlug.get("real_talk_swap")?.prompts.length, 12);
+  assert.equal(bySlug.get("charades")?.prompts.length, 16);
+  assert.equal(bySlug.get("lagos_trivia")?.prompts.length, 25);
+  assert.ok(
+    bySlug
+      .get("lagos_trivia")!
+      .prompts.every(
+        (p) =>
+          p.optionA &&
+          p.optionB &&
+          p.optionC &&
+          p.optionD &&
+          ["A", "B", "C", "D"].includes(p.answer ?? "")
+      ),
+    "Every Trivia question must have A/B/C/D options and a valid answer"
+  );
+});
+
+test("Smart mixed pairing produces 2 pairs + 2 trios (zero male-only pairs) for 4F + 6M", () => {
+  const base = createDemoSeedState();
+  const names = [
+    "Abolaji Aina",
+    "Akorede Amuza",
+    "Araoluwa",
+    "Ayomide Adelabu",
+    "Ayomide Aderotoye",
+    "David Olaloyan",
+    "Favour Ogbe",
+    "Joshua Ilesanmi",
+    "Oluwajoba Oladiti",
+    "Taiwo Amosu",
+  ];
+  const cohort = names.map((displayName, i) => ({
+    ...base.guests[0],
+    id: `c-${i}`,
+    displayName,
+    normalizedName: displayName.toLowerCase(),
+    checkedInAt: new Date().toISOString(),
+  }));
+  const femaleIds = new Set(
+    cohort
+      .filter((g) =>
+        ["Araoluwa", "Ayomide Aderotoye", "Favour Ogbe", "Oluwajoba Oladiti"].includes(
+          g.displayName
+        )
+      )
+      .map((g) => g.id)
+  );
+  const res = generateSmartPairings(cohort, 2, []);
+  assert.equal(res.groups.length, 4);
+  const sizes = res.groups.map((g) => g.guestIds.length).sort();
+  assert.deepEqual(sizes, [2, 2, 3, 3]);
+  for (const grp of res.groups) {
+    assert.ok(
+      grp.guestIds.some((id) => femaleIds.has(id)),
+      "Every group must include at least one female guest"
+    );
+  }
+});
+
+test("Who Said It mixes RSVP fun facts and Flux group chat quotes", () => {
+  const seed = createDemoSeedState();
+  const wsiGame = CURATED_GAMES_LIBRARY.find((g) => g.slug === "who_said_it")!;
+  const sources = new Set<string>();
+  for (let i = 0; i < 60; i += 1) {
+    const pick = pickWhoSaidItFact(seed.guests, undefined, wsiGame.prompts);
+    assert.ok(pick);
+    sources.add(pick.source);
+  }
+  assert.ok(sources.has("rsvp"));
+  assert.ok(sources.has("group_chat"));
+});
+
+test("Two Truths speaker secret lie never leaks pre-reveal and awards +20 when majority is fooled", () => {
+  const seed = createDemoSeedState();
+  const [speaker, v1, v2, v3] = seed.guests.slice(0, 4).map((g) => ({
+    ...g,
+    checkedInAt: new Date().toISOString(),
+  }));
+  const ttGame = seed.games.find((g) => g.slug === "two_truths")!;
+  const guestsById = new Map([speaker, v1, v2, v3].map((g) => [g.id, g]));
+
+  const roundState = {
+    roundNumber: 1,
+    promptIndex: 0,
+    spotlightGuestId: speaker.id,
+    speakerLieChoice: "2",
+    isRevealed: false,
+    pointsAwarded: false,
+    responses: { [v1.id]: "1", [v2.id]: "3", [v3.id]: "2" },
+    autoPilot: true,
+    roundEndsAt: new Date(Date.now() + 30_000).toISOString(),
+  };
+
+  // Pre-reveal DTO must NOT leak speakerLieChoice to non-spotlight viewers
+  const voterDto = sanitizeActiveGameDTO({
+    session: {
+      id: "s-tt",
+      eventId: seed.event.id,
+      gameId: ttGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+    },
+    game: ttGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: v1.id,
+  });
+  assert.equal(voterDto?.isSpotlightMe, false);
+  assert.equal(voterDto?.speakerLieLocked, true);
+  assert.equal(voterDto?.revealedCorrectChoice, undefined);
+  assert.equal("speakerLieChoice" in (voterDto ?? {}), false);
+
+  // Speaker got 2/3 wrong (1/3 right < ceil(3/2)=2) -> speaker earns +20, v3 earns +10
+  const awards = computeRoundScoreAwards({
+    gameSlug: "two_truths",
+    gameName: ttGame.name,
+    roundState,
+  });
+  assert.deepEqual(awards, [
+    { guestId: v3.id, points: 10, note: `${ttGame.name} correct guess` },
+    { guestId: speaker.id, points: 20, note: "Two Truths & a Lie fooled the crew" },
+  ]);
+});
+
+test("Impostor Last-Shot hides secret word while Civilians confirm +5 pts", () => {
+  const seed = createDemoSeedState();
+  const [imp, c1, c2] = seed.guests.slice(0, 3).map((g) => ({
+    ...g,
+    checkedInAt: new Date().toISOString(),
+  }));
+  const impGame = seed.games.find((g) => g.slug === "impostor")!;
+  const guestsById = new Map([imp, c1, c2].map((g) => [g.id, g]));
+
+  const votedState = {
+    roundNumber: 1,
+    promptIndex: 0,
+    impostorIds: [imp.id],
+    impostorTopic: "Shawarma",
+    impostorCategoryHint: "Food",
+    impostorPhase: "voting" as const,
+    isRevealed: false,
+    pointsAwarded: false,
+    responses: { [c1.id]: imp.id, [c2.id]: imp.id, [imp.id]: c1.id },
+    autoPilot: true,
+  };
+
+  const toLastShot = resolveImpostorVotePhase({
+    gameName: impGame.name,
+    roundState: votedState,
+    nowMs: 1_000_000,
+  });
+  assert.equal(toLastShot.nextRoundState.impostorPhase, "last_shot");
+  assert.equal(toLastShot.nextRoundState.isRevealed, false);
+  assert.deepEqual(toLastShot.nextRoundState.impostorCaughtIds, [imp.id]);
+
+  // Secret word must remain hidden during last_shot!
+  const impDto = sanitizeActiveGameDTO({
+    session: {
+      id: "s-imp",
+      eventId: seed.event.id,
+      gameId: impGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: toLastShot.nextRoundState,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+    },
+    game: impGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: imp.id,
+  });
+  assert.equal(impDto?.impostorPhase, "last_shot");
+  assert.equal(impDto?.impostorCard?.categoryHint, "Food");
+  assert.equal(impDto?.revealedImpostorTopic, undefined);
+
+  // Civilians confirm Yes -> Impostor earns +5 Last-Shot bonus, spotters earn +10
+  const finalized = resolveImpostorLastShotPhase({
+    gameName: impGame.name,
+    roundState: {
+      ...toLastShot.nextRoundState,
+      impostorLastShotVotes: { [c1.id]: "yes", [c2.id]: "yes" },
+    },
+    nowMs: 1_010_000,
+  });
+  assert.equal(finalized.nextRoundState.isRevealed, true);
+  assert.equal(finalized.nextRoundState.impostorPhase, "revealed");
+  assert.ok(
+    finalized.scoreAwards.some(
+      (a) => a.guestId === imp.id && a.points === 5
+    )
+  );
+  assert.ok(
+    finalized.scoreAwards.some(
+      (a) => a.guestId === c1.id && a.points === 10
+    )
+  );
+});
+
+test("Zero-Host Mafia runs Peek -> Night (save & clue) -> Day Vote -> Game Over with auto scoring and zero role leaks", () => {
+  const seed = createDemoSeedState();
+  const players = seed.guests.slice(0, 5).map((g) => ({
+    ...g,
+    checkedInAt: new Date().toISOString(),
+  }));
+  const [maf, doc, det, v1, v2] = players;
+  const roles = {
+    [maf.id]: "Mafia" as const,
+    [doc.id]: "Doctor" as const,
+    [det.id]: "Detective" as const,
+    [v1.id]: "Villager" as const,
+    [v2.id]: "Villager" as const,
+  };
+  let rs = {
+    roundNumber: 1,
+    promptIndex: 0,
+    isRevealed: false,
+    pointsAwarded: false,
+    responses: {},
+    rolesByGuestId: roles,
+    mafia: initMafiaState(players, roles, 1_000_000),
+  };
+
+  // All peek ready -> Night 1
+  for (const p of players) {
+    const res = submitMafiaAction({
+      roundState: rs,
+      guestId: p.id,
+      choice: "mafia:ready",
+      guests: players,
+      nowMs: 1_001_000,
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) rs = res.nextRoundState as typeof rs;
+  }
+  assert.equal(rs.mafia.phase, "night");
+
+  // Night 1: Mafia targets v1, Doctor saves v1 (clutch save!), Detective checks Mafia (hit!)
+  const nightMoves: Record<string, string> = {
+    [maf.id]: v1.id,
+    [doc.id]: v1.id,
+    [det.id]: maf.id,
+    [v1.id]: v2.id,
+    [v2.id]: maf.id,
+  };
+  for (const [actorId, targetId] of Object.entries(nightMoves)) {
+    const res = submitMafiaAction({
+      roundState: rs,
+      guestId: actorId,
+      choice: `mafia:target:${targetId}`,
+      guests: players,
+      nowMs: 1_002_000,
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) rs = res.nextRoundState as typeof rs;
+  }
+  assert.equal(rs.mafia.phase, "day_vote");
+  assert.ok(rs.mafia.lastDawnSummary.includes("Doctor made a clutch save"));
+  assert.equal(rs.mafia.detectiveClues[det.id]?.[0]?.isMafia, true);
+
+  // Day 1: Vote out Mafia -> Town wins immediately with bonuses!
+  let finalAwards: Array<{ guestId?: string | null; points: number; note: string }> = [];
+  for (const p of players) {
+    const target = p.id === maf.id ? v1.id : maf.id;
+    const res = submitMafiaAction({
+      roundState: rs,
+      guestId: p.id,
+      choice: `mafia:target:${target}`,
+      guests: players,
+      nowMs: 1_003_000,
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      rs = res.nextRoundState as typeof rs;
+      finalAwards = res.scoreAwards;
+    }
+  }
+  assert.equal(rs.mafia.phase, "game_over");
+  assert.equal(rs.mafia.winner, "town");
+  assert.ok(finalAwards.some((a) => a.guestId === doc.id && a.points === 10));
+  assert.ok(finalAwards.some((a) => a.guestId === det.id && a.points === 5));
+  assert.ok(finalAwards.some((a) => a.guestId === v1.id && a.points === 25));
+});
+
+test("Zero-Host Charades prevents self-scoring and hides prompt from non-actors", () => {
+  const seed = createDemoSeedState();
+  const [a1, b1] = seed.guests.slice(0, 2);
+  const chGame = seed.games.find((g) => g.slug === "charades")!;
+  const teams = [
+    {
+      id: "team-a",
+      name: "Team Alpha",
+      color: "#111",
+      isRevealed: true,
+      sortOrder: 0,
+      members: [{ guestId: a1.id, displayName: a1.displayName, nickname: "", isLocked: false }],
+    },
+    {
+      id: "team-b",
+      name: "Team Beta",
+      color: "#222",
+      isRevealed: true,
+      sortOrder: 1,
+      members: [{ guestId: b1.id, displayName: b1.displayName, nickname: "", isLocked: false }],
+    },
+  ];
+  const guestsById = new Map([a1, b1].map((g) => [g.id, g]));
+  let rs = {
+    roundNumber: 1,
+    promptIndex: 0,
+    isRevealed: false,
+    responses: {},
+    charades: initCharadesState(),
+  };
+
+  // Active team member claims actor role
+  const claim = handleCharadesAction({
+    game: chGame,
+    roundState: rs,
+    guestId: a1.id,
+    choice: "charades:claim",
+    teams,
+    guests: [a1, b1],
+    includeSpicyPrompts: true,
+  });
+  assert.equal(claim.ok, true);
+  if (claim.ok) rs = claim.nextRoundState as typeof rs;
+
+  // Actor sees prompt; opposing player does NOT
+  const actorDto = sanitizeActiveGameDTO({
+    session: { id: "s-ch", eventId: seed.event.id, gameId: chGame.id, status: "active", winnerSummary: "", roundState: rs, startedAt: "", endedAt: null },
+    game: chGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: a1.id,
+    teams,
+  });
+  const oppDto = sanitizeActiveGameDTO({
+    session: { id: "s-ch", eventId: seed.event.id, gameId: chGame.id, status: "active", winnerSummary: "", roundState: rs, startedAt: "", endedAt: null },
+    game: chGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: b1.id,
+    teams,
+  });
+  assert.ok(actorDto?.charadesState?.secretPrompt);
+  assert.equal(oppDto?.charadesState?.secretPrompt, null);
+
+  // Actor CANNOT score their own team
+  const badConfirm = handleCharadesAction({
+    game: chGame,
+    roundState: rs,
+    guestId: a1.id,
+    choice: "charades:got_it",
+    teams,
+    guests: [a1, b1],
+    includeSpicyPrompts: true,
+  });
+  assert.equal(badConfirm.ok, false);
+
+  // Opposing team confirms -> Team Alpha gets +10 team points
+  const goodConfirm = handleCharadesAction({
+    game: chGame,
+    roundState: rs,
+    guestId: b1.id,
+    choice: "charades:got_it",
+    teams,
+    guests: [a1, b1],
+    includeSpicyPrompts: true,
+  });
+  assert.equal(goodConfirm.ok, true);
+  if (goodConfirm.ok) {
+    assert.deepEqual(goodConfirm.scoreAwards, [
+      {
+        teamId: "team-a",
+        guestId: null,
+        points: 10,
+        note: `Charades: ${a1.displayName} nailed it!`,
+      },
+    ]);
+  }
+});
+
+test("Zero-Host Trivia awards +10 team points strictly to the correct team", () => {
+  const seed = createDemoSeedState();
+  const triviaGame = CURATED_GAMES_LIBRARY.find((g) => g.slug === "lagos_trivia")!;
+  const awards = computeTriviaAwards({
+    game: { ...triviaGame, eventId: seed.event.id, createdAt: "" },
+    roundState: {
+      promptIndex: 0, // answer is "B" ("Tax planning")
+      isRevealed: false,
+      pointsAwarded: false,
+      responses: {},
+      trivia: {
+        teamAnswers: {
+          "team-a": { choice: "B", byGuestId: "g1", byGuestName: "A" },
+          "team-b": { choice: "A", byGuestId: "g2", byGuestName: "B" },
+        },
+      },
+    },
+    teams: [
+      { id: "team-a", name: "Team A", color: "#111", isRevealed: true, sortOrder: 0, members: [] },
+      { id: "team-b", name: "Team B", color: "#222", isRevealed: true, sortOrder: 1, members: [] },
+    ],
+    includeSpicyPrompts: true,
+  });
+  assert.deepEqual(awards, [
+    { teamId: "team-a", guestId: null, points: 10, note: "Trivia correct answer" },
   ]);
 });

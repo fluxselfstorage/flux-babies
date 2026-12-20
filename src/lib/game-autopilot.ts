@@ -1,12 +1,17 @@
 import type {
+  CharadesRoundState,
   GameRecord,
   GameRoundState,
   GuestRecord,
+  MafiaGameState,
+  MafiaRole,
   SongSubmissionRecord,
+  TeamWithMembersDTO,
 } from "./types";
 import {
   computeImpostorRoundAwards,
   dealImpostors,
+  dealMafiaRoles,
   pickWhoDroppedTrack,
   pickWhoSaidItFact,
 } from "./randomiser";
@@ -18,10 +23,30 @@ export const AUTO_PILOT_VOTING_SLUGS = new Set([
   "who_dropped_track",
   "two_truths",
   "impostor",
+  "lagos_trivia",
 ]);
 
 export const AUTO_PILOT_VOTE_SECONDS = 35;
+export const AUTO_PILOT_TRIVIA_SECONDS = 25;
 export const AUTO_PILOT_REVEAL_PAUSE_SECONDS = 12;
+export const IMPOSTOR_LAST_SHOT_SECONDS = 20;
+export const MAFIA_PEEK_SECONDS = 15;
+export const MAFIA_NIGHT_SECONDS = 25;
+export const MAFIA_DAY_VOTE_SECONDS = 90;
+export const CHARADES_TURN_SECONDS = 60;
+
+export interface ScoreAwardEntry {
+  guestId?: string | null;
+  teamId?: string | null;
+  points: number;
+  note: string;
+}
+
+export function getVoteDurationSeconds(gameSlug: string): number {
+  return gameSlug === "lagos_trivia"
+    ? AUTO_PILOT_TRIVIA_SECONDS
+    : AUTO_PILOT_VOTE_SECONDS;
+}
 
 export function isAutoPilotVotingGame(slug: string): boolean {
   return AUTO_PILOT_VOTING_SLUGS.has(slug);
@@ -34,9 +59,12 @@ export function getEligibleVoters(guests: GuestRecord[]): GuestRecord[] {
 
 export function countEligibleResponses(
   responses: Record<string, string>,
-  guests: GuestRecord[]
+  guests: GuestRecord[],
+  excludeGuestId?: string
 ): { lockedIn: number; totalEligible: number } {
-  const eligible = getEligibleVoters(guests);
+  const eligible = getEligibleVoters(guests).filter(
+    (g) => g.id !== excludeGuestId
+  );
   const eligibleIds = new Set(eligible.map((g) => g.id));
   let lockedIn = 0;
   for (const guestId of Object.keys(responses)) {
@@ -66,7 +94,9 @@ export function computeRoundScoreAwards(params: {
   const winningAnswer =
     correctChoiceOverride ??
     roundState.correctChoice ??
-    (gameSlug === "who_said_it"
+    (gameSlug === "two_truths"
+      ? roundState.speakerLieChoice
+      : gameSlug === "who_said_it"
       ? roundState.whoSaidItAuthorId
       : gameSlug === "who_dropped_track"
       ? roundState.trackSubmitterId
@@ -75,8 +105,20 @@ export function computeRoundScoreAwards(params: {
   if (!winningAnswer) return [];
 
   const awards: Array<{ guestId: string; points: number; note: string }> = [];
+  let correctCount = 0;
+  let totalVoterCount = 0;
+
   for (const [guestId, resp] of Object.entries(roundState.responses)) {
+    if (
+      gameSlug === "two_truths" &&
+      roundState.spotlightGuestId &&
+      guestId === roundState.spotlightGuestId
+    ) {
+      continue;
+    }
+    totalVoterCount += 1;
     if (resp === winningAnswer) {
+      correctCount += 1;
       awards.push({
         guestId,
         points: 10,
@@ -84,6 +126,20 @@ export function computeRoundScoreAwards(params: {
       });
     }
   }
+
+  if (
+    gameSlug === "two_truths" &&
+    roundState.spotlightGuestId &&
+    totalVoterCount > 0 &&
+    correctCount < Math.ceil(totalVoterCount / 2)
+  ) {
+    awards.push({
+      guestId: roundState.spotlightGuestId,
+      points: 20,
+      note: "Two Truths & a Lie fooled the crew",
+    });
+  }
+
   return awards;
 }
 
@@ -98,11 +154,26 @@ export function shouldAutoRevealRound(params: {
     return false;
   }
 
+  if (gameSlug === "impostor" && roundState.impostorPhase === "last_shot") {
+    return false;
+  }
+
+  const excludeId =
+    gameSlug === "two_truths" ? roundState.spotlightGuestId : undefined;
   const { lockedIn, totalEligible } = countEligibleResponses(
     roundState.responses ?? {},
-    guests
+    guests,
+    excludeId
   );
-  if (totalEligible > 0 && lockedIn >= totalEligible) {
+
+  const readyToRevealAll =
+    gameSlug === "two_truths" && roundState.spotlightGuestId
+      ? Boolean(roundState.speakerLieChoice) &&
+        totalEligible > 0 &&
+        lockedIn >= totalEligible
+      : totalEligible > 0 && lockedIn >= totalEligible;
+
+  if (readyToRevealAll) {
     return true;
   }
 
@@ -159,19 +230,25 @@ export function applyRoundReveal(params: {
     nowMs = Date.now(),
   } = params;
 
+  const effectiveCorrect =
+    correctChoiceOverride ??
+    roundState.correctChoice ??
+    (gameSlug === "two_truths" ? roundState.speakerLieChoice : undefined);
+
   const scoreAwards = autoAwardPoints
     ? computeRoundScoreAwards({
         gameSlug,
         gameName,
         roundState,
-        correctChoiceOverride,
+        correctChoiceOverride: effectiveCorrect,
       })
     : [];
 
   const nextRoundState: GameRoundState = {
     ...roundState,
     isRevealed: true,
-    correctChoice: correctChoiceOverride ?? roundState.correctChoice,
+    correctChoice: effectiveCorrect,
+    ...(gameSlug === "impostor" ? { impostorPhase: "revealed" as const } : {}),
     pointsAwarded:
       Boolean(roundState.pointsAwarded) || scoreAwards.length > 0,
     roundEndsAt: null,
@@ -196,7 +273,7 @@ export function buildNextRoundTimers(
     return {
       autoPilot: true,
       roundEndsAt: new Date(
-        nowMs + AUTO_PILOT_VOTE_SECONDS * 1000
+        nowMs + getVoteDurationSeconds(gameSlug) * 1000
       ).toISOString(),
       autoAdvanceAt: null,
     };
@@ -206,6 +283,809 @@ export function buildNextRoundTimers(
     roundEndsAt: null,
     autoAdvanceAt: null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Impostor Zero-Host Last-Shot Helpers
+// ---------------------------------------------------------------------------
+export function getCaughtImpostorIds(roundState: GameRoundState): string[] {
+  const impostorIds = roundState.impostorIds ?? [];
+  const entries = Object.entries(roundState.responses ?? {});
+  if (impostorIds.length === 0 || entries.length === 0) return [];
+
+  const voteCounts = new Map<string, number>();
+  for (const [, targetId] of entries) {
+    voteCounts.set(targetId, (voteCounts.get(targetId) ?? 0) + 1);
+  }
+  let maxVotes = 0;
+  for (const count of voteCounts.values()) {
+    if (count > maxVotes) maxVotes = count;
+  }
+  if (maxVotes === 0) return [];
+
+  return impostorIds.filter((id) => (voteCounts.get(id) ?? 0) === maxVotes);
+}
+
+export function resolveImpostorVotePhase(params: {
+  gameName: string;
+  roundState: GameRoundState;
+  nowMs?: number;
+}): {
+  nextRoundState: GameRoundState;
+  scoreAwards: ScoreAwardEntry[];
+} {
+  const { gameName, roundState, nowMs = Date.now() } = params;
+  const caughtIds = getCaughtImpostorIds(roundState);
+
+  if (
+    caughtIds.length > 0 &&
+    roundState.impostorPhase !== "last_shot" &&
+    roundState.impostorPhase !== "revealed"
+  ) {
+    return {
+      nextRoundState: {
+        ...roundState,
+        impostorPhase: "last_shot",
+        impostorCaughtIds: caughtIds,
+        impostorLastShotVotes: {},
+        isRevealed: false,
+        roundEndsAt: new Date(
+          nowMs + IMPOSTOR_LAST_SHOT_SECONDS * 1000
+        ).toISOString(),
+        autoAdvanceAt: null,
+      },
+      scoreAwards: [],
+    };
+  }
+
+  return applyRoundReveal({
+    gameSlug: "impostor",
+    gameName,
+    roundState,
+    autoAwardPoints: true,
+    nowMs,
+  });
+}
+
+export function resolveImpostorLastShotPhase(params: {
+  gameName: string;
+  roundState: GameRoundState;
+  nowMs?: number;
+}): {
+  nextRoundState: GameRoundState;
+  scoreAwards: ScoreAwardEntry[];
+} {
+  const { gameName, roundState, nowMs = Date.now() } = params;
+  const { nextRoundState, scoreAwards } = applyRoundReveal({
+    gameSlug: "impostor",
+    gameName,
+    roundState,
+    autoAwardPoints: true,
+    nowMs,
+  });
+
+  const lastVotes = Object.values(roundState.impostorLastShotVotes ?? {});
+  const yesCount = lastVotes.filter((v) => v === "yes").length;
+  const noCount = lastVotes.filter((v) => v === "no").length;
+  const caughtIds = roundState.impostorCaughtIds ?? [];
+
+  const allAwards: ScoreAwardEntry[] = [...scoreAwards];
+  if (!roundState.pointsAwarded && yesCount > noCount && caughtIds.length > 0) {
+    for (const impId of caughtIds) {
+      allAwards.push({
+        guestId: impId,
+        points: 5,
+        note: "Impostor Last-Shot word guess",
+      });
+    }
+  }
+
+  return {
+    nextRoundState: {
+      ...nextRoundState,
+      impostorPhase: "revealed",
+      isRevealed: true,
+      pointsAwarded:
+        Boolean(roundState.pointsAwarded) || allAwards.length > 0,
+    },
+    scoreAwards: allAwards,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Host Mafia State Machine
+// ---------------------------------------------------------------------------
+export function initMafiaState(
+  guests: GuestRecord[],
+  roles: Record<string, MafiaRole>,
+  nowMs = Date.now()
+): MafiaGameState {
+  const aliveGuestIds = Object.keys(roles).filter((id) =>
+    guests.some((g) => g.id === id)
+  );
+  return {
+    phase: "peek",
+    dayNumber: 1,
+    aliveGuestIds,
+    eliminated: [],
+    nightActions: {},
+    detectiveClues: {},
+    dayVotes: {},
+    lastDawnSummary: "",
+    winner: null,
+    doctorSaveGuestIds: [],
+    detectiveHitGuestIds: [],
+    phaseEndsAt: new Date(nowMs + MAFIA_PEEK_SECONDS * 1000).toISOString(),
+    readyGuestIds: [],
+  };
+}
+
+function checkMafiaWinner(
+  aliveGuestIds: string[],
+  roles: Record<string, MafiaRole>
+): "town" | "mafia" | null {
+  let aliveMafia = 0;
+  let aliveTown = 0;
+  for (const id of aliveGuestIds) {
+    if (roles[id] === "Mafia") aliveMafia += 1;
+    else aliveTown += 1;
+  }
+  if (aliveMafia === 0) return "town";
+  if (aliveMafia >= aliveTown) return "mafia";
+  return null;
+}
+
+export function computeMafiaAwards(
+  mafia: MafiaGameState,
+  roles: Record<string, MafiaRole>
+): ScoreAwardEntry[] {
+  if (!mafia.winner) return [];
+  const aliveSet = new Set(mafia.aliveGuestIds);
+  const awards: ScoreAwardEntry[] = [];
+
+  for (const [guestId, role] of Object.entries(roles)) {
+    const isWinner =
+      (mafia.winner === "mafia" && role === "Mafia") ||
+      (mafia.winner === "town" && role !== "Mafia");
+    if (isWinner) {
+      const survived = aliveSet.has(guestId);
+      awards.push({
+        guestId,
+        points: survived ? 25 : 20,
+        note: survived
+          ? `Mafia victory (${mafia.winner === "mafia" ? "Mafia" : "Town"} survivor)`
+          : `Mafia victory (${mafia.winner === "mafia" ? "Mafia" : "Town"})`,
+      });
+    }
+  }
+
+  for (const docId of mafia.doctorSaveGuestIds) {
+    awards.push({
+      guestId: docId,
+      points: 10,
+      note: "Mafia Doctor clutch save",
+    });
+  }
+  for (const detId of mafia.detectiveHitGuestIds) {
+    awards.push({
+      guestId: detId,
+      points: 5,
+      note: "Mafia Detective catch",
+    });
+  }
+  return awards;
+}
+
+function resolveMafiaNight(
+  roundState: GameRoundState,
+  guests: GuestRecord[],
+  nowMs: number
+): { nextRoundState: GameRoundState; scoreAwards: ScoreAwardEntry[] } {
+  const mafia = roundState.mafia;
+  const roles = roundState.rolesByGuestId ?? {};
+  if (!mafia) return { nextRoundState: roundState, scoreAwards: [] };
+
+  const guestMap = new Map(guests.map((g) => [g.id, g.displayName]));
+  const aliveSet = new Set(mafia.aliveGuestIds);
+
+  // Tally Mafia kill target (majority among alive Mafia)
+  const mafiaVotes = new Map<string, number>();
+  let doctorTarget: string | null = null;
+  let doctorGuestId: string | null = null;
+  let detectiveTarget: string | null = null;
+  let detectiveGuestId: string | null = null;
+
+  for (const actorId of mafia.aliveGuestIds) {
+    const targetId = mafia.nightActions[actorId];
+    if (!targetId || !aliveSet.has(targetId)) continue;
+    const role = roles[actorId];
+    if (role === "Mafia") {
+      mafiaVotes.set(targetId, (mafiaVotes.get(targetId) ?? 0) + 1);
+    } else if (role === "Doctor") {
+      doctorTarget = targetId;
+      doctorGuestId = actorId;
+    } else if (role === "Detective") {
+      detectiveTarget = targetId;
+      detectiveGuestId = actorId;
+    }
+  }
+
+  let killTarget: string | null = null;
+  let bestCount = 0;
+  for (const [targetId, count] of mafiaVotes.entries()) {
+    if (count > bestCount) {
+      bestCount = count;
+      killTarget = targetId;
+    }
+  }
+
+  const nextClues = { ...mafia.detectiveClues };
+  const nextDetectiveHits = [...mafia.detectiveHitGuestIds];
+  if (detectiveGuestId && detectiveTarget) {
+    const isMafia = roles[detectiveTarget] === "Mafia";
+    const list = [...(nextClues[detectiveGuestId] ?? [])];
+    list.push({
+      targetGuestId: detectiveTarget,
+      targetName: guestMap.get(detectiveTarget) ?? "Player",
+      isMafia,
+      dayNumber: mafia.dayNumber,
+    });
+    nextClues[detectiveGuestId] = list;
+    if (isMafia) {
+      nextDetectiveHits.push(detectiveGuestId);
+    }
+  }
+
+  const nextDoctorSaves = [...mafia.doctorSaveGuestIds];
+  const nextEliminated = [...mafia.eliminated];
+  let nextAlive = [...mafia.aliveGuestIds];
+  let dawnSummary = "A quiet night — nobody was eliminated.";
+
+  if (killTarget) {
+    if (doctorTarget && doctorTarget === killTarget) {
+      if (doctorGuestId) nextDoctorSaves.push(doctorGuestId);
+      dawnSummary = "Mafia struck, but the Doctor made a clutch save!";
+    } else {
+      const victimName = guestMap.get(killTarget) ?? "Player";
+      nextAlive = nextAlive.filter((id) => id !== killTarget);
+      nextEliminated.push({
+        guestId: killTarget,
+        displayName: victimName,
+        role: roles[killTarget] ?? "Villager",
+        reason: "mafia",
+        dayNumber: mafia.dayNumber,
+      });
+      dawnSummary = `Last night, ${victimName} was eliminated (${roles[killTarget] ?? "Villager"}).`;
+    }
+  }
+
+  const winner = checkMafiaWinner(nextAlive, roles);
+  const nextMafia: MafiaGameState = {
+    ...mafia,
+    aliveGuestIds: nextAlive,
+    eliminated: nextEliminated,
+    nightActions: {},
+    dayVotes: {},
+    detectiveClues: nextClues,
+    doctorSaveGuestIds: nextDoctorSaves,
+    detectiveHitGuestIds: nextDetectiveHits,
+    lastDawnSummary: dawnSummary,
+    winner,
+    phase: winner ? "game_over" : "day_vote",
+    phaseEndsAt: winner
+      ? null
+      : new Date(nowMs + MAFIA_DAY_VOTE_SECONDS * 1000).toISOString(),
+  };
+
+  const scoreAwards =
+    winner && !roundState.pointsAwarded ? computeMafiaAwards(nextMafia, roles) : [];
+
+  return {
+    nextRoundState: {
+      ...roundState,
+      mafia: nextMafia,
+      isRevealed: Boolean(winner),
+      pointsAwarded:
+        Boolean(roundState.pointsAwarded) || scoreAwards.length > 0,
+    },
+    scoreAwards,
+  };
+}
+
+function resolveMafiaDayVote(
+  roundState: GameRoundState,
+  guests: GuestRecord[],
+  nowMs: number
+): { nextRoundState: GameRoundState; scoreAwards: ScoreAwardEntry[] } {
+  const mafia = roundState.mafia;
+  const roles = roundState.rolesByGuestId ?? {};
+  if (!mafia) return { nextRoundState: roundState, scoreAwards: [] };
+
+  const guestMap = new Map(guests.map((g) => [g.id, g.displayName]));
+  const aliveSet = new Set(mafia.aliveGuestIds);
+
+  const counts = new Map<string, number>();
+  for (const voterId of mafia.aliveGuestIds) {
+    const targetId = mafia.dayVotes[voterId];
+    if (!targetId || !aliveSet.has(targetId)) continue;
+    counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
+  }
+
+  let maxVotes = 0;
+  let leaders: string[] = [];
+  for (const [targetId, count] of counts.entries()) {
+    if (count > maxVotes) {
+      maxVotes = count;
+      leaders = [targetId];
+    } else if (count === maxVotes) {
+      leaders.push(targetId);
+    }
+  }
+
+  let nextAlive = [...mafia.aliveGuestIds];
+  const nextEliminated = [...mafia.eliminated];
+  let summary = "The vote ended in a tie — nobody was voted out.";
+
+  if (maxVotes > 0 && leaders.length === 1) {
+    const outId = leaders[0];
+    const outName = guestMap.get(outId) ?? "Player";
+    const outRole = roles[outId] ?? "Villager";
+    nextAlive = nextAlive.filter((id) => id !== outId);
+    nextEliminated.push({
+      guestId: outId,
+      displayName: outName,
+      role: outRole,
+      reason: "voted_out",
+      dayNumber: mafia.dayNumber,
+    });
+    summary = `${outName} was voted out — they were ${outRole}!`;
+  }
+
+  const winner = checkMafiaWinner(nextAlive, roles);
+  const nextMafia: MafiaGameState = {
+    ...mafia,
+    aliveGuestIds: nextAlive,
+    eliminated: nextEliminated,
+    nightActions: {},
+    dayVotes: {},
+    dayNumber: winner ? mafia.dayNumber : mafia.dayNumber + 1,
+    lastDawnSummary: summary,
+    winner,
+    phase: winner ? "game_over" : "night",
+    phaseEndsAt: winner
+      ? null
+      : new Date(nowMs + MAFIA_NIGHT_SECONDS * 1000).toISOString(),
+  };
+
+  const scoreAwards =
+    winner && !roundState.pointsAwarded ? computeMafiaAwards(nextMafia, roles) : [];
+
+  return {
+    nextRoundState: {
+      ...roundState,
+      mafia: nextMafia,
+      isRevealed: Boolean(winner),
+      pointsAwarded:
+        Boolean(roundState.pointsAwarded) || scoreAwards.length > 0,
+    },
+    scoreAwards,
+  };
+}
+
+export function submitMafiaAction(params: {
+  roundState: GameRoundState;
+  guestId: string;
+  choice: string;
+  guests: GuestRecord[];
+  nowMs?: number;
+}): {
+  ok: true;
+  nextRoundState: GameRoundState;
+  scoreAwards: ScoreAwardEntry[];
+} | { ok: false; error: string; status: number } {
+  const { roundState, guestId, choice, guests, nowMs = Date.now() } = params;
+  const mafia = roundState.mafia;
+  if (!mafia) {
+    return { ok: false, error: "Mafia game is not initialized.", status: 400 };
+  }
+  if (mafia.phase === "game_over") {
+    return { ok: false, error: "This Mafia match is already over.", status: 409 };
+  }
+  if (!mafia.aliveGuestIds.includes(guestId)) {
+    return {
+      ok: false,
+      error: "You've been eliminated — watch the drama unfold!",
+      status: 403,
+    };
+  }
+
+  if (mafia.phase === "peek" && choice === "mafia:ready") {
+    const ready = new Set(mafia.readyGuestIds ?? []);
+    ready.add(guestId);
+    const allReady = mafia.aliveGuestIds.every((id) => ready.has(id));
+    if (allReady) {
+      return {
+        ok: true,
+        nextRoundState: {
+          ...roundState,
+          mafia: {
+            ...mafia,
+            readyGuestIds: [...ready],
+            phase: "night",
+            phaseEndsAt: new Date(
+              nowMs + MAFIA_NIGHT_SECONDS * 1000
+            ).toISOString(),
+          },
+        },
+        scoreAwards: [],
+      };
+    }
+    return {
+      ok: true,
+      nextRoundState: {
+        ...roundState,
+        mafia: {
+          ...mafia,
+          readyGuestIds: [...ready],
+        },
+      },
+      scoreAwards: [],
+    };
+  }
+
+  if (choice.startsWith("mafia:target:")) {
+    const targetId = choice.slice("mafia:target:".length).trim();
+    if (!mafia.aliveGuestIds.includes(targetId)) {
+      return { ok: false, error: "Choose an active player.", status: 400 };
+    }
+
+    if (mafia.phase === "night") {
+      const nextActions = { ...mafia.nightActions, [guestId]: targetId };
+      const updatedState: GameRoundState = {
+        ...roundState,
+        mafia: { ...mafia, nightActions: nextActions },
+      };
+      const allDone = mafia.aliveGuestIds.every((id) =>
+        Boolean(nextActions[id])
+      );
+      if (allDone) {
+        const res = resolveMafiaNight(updatedState, guests, nowMs);
+        return { ok: true, ...res };
+      }
+      return { ok: true, nextRoundState: updatedState, scoreAwards: [] };
+    }
+
+    if (mafia.phase === "day_vote") {
+      const nextVotes = { ...mafia.dayVotes, [guestId]: targetId };
+      const updatedState: GameRoundState = {
+        ...roundState,
+        mafia: { ...mafia, dayVotes: nextVotes },
+      };
+      const allVoted = mafia.aliveGuestIds.every((id) =>
+        Boolean(nextVotes[id])
+      );
+      if (allVoted) {
+        const res = resolveMafiaDayVote(updatedState, guests, nowMs);
+        return { ok: true, ...res };
+      }
+      return { ok: true, nextRoundState: updatedState, scoreAwards: [] };
+    }
+  }
+
+  return { ok: false, error: "Invalid Mafia action for current phase.", status: 400 };
+}
+
+export function advanceMafiaPhase(params: {
+  roundState: GameRoundState;
+  guests: GuestRecord[];
+  nowMs?: number;
+}): {
+  changed: boolean;
+  nextRoundState: GameRoundState;
+  scoreAwards: ScoreAwardEntry[];
+} {
+  const { roundState, guests, nowMs = Date.now() } = params;
+  const mafia = roundState.mafia;
+  if (!mafia || mafia.phase === "game_over" || !mafia.phaseEndsAt) {
+    return { changed: false, nextRoundState: roundState, scoreAwards: [] };
+  }
+  const endMs = Date.parse(mafia.phaseEndsAt);
+  if (Number.isNaN(endMs) || nowMs + 500 < endMs) {
+    return { changed: false, nextRoundState: roundState, scoreAwards: [] };
+  }
+
+  if (mafia.phase === "peek") {
+    return {
+      changed: true,
+      nextRoundState: {
+        ...roundState,
+        mafia: {
+          ...mafia,
+          phase: "night",
+          phaseEndsAt: new Date(
+            nowMs + MAFIA_NIGHT_SECONDS * 1000
+          ).toISOString(),
+        },
+      },
+      scoreAwards: [],
+    };
+  }
+  if (mafia.phase === "night") {
+    return {
+      changed: true,
+      ...resolveMafiaNight(roundState, guests, nowMs),
+    };
+  }
+  return {
+    changed: true,
+    ...resolveMafiaDayVote(roundState, guests, nowMs),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Host Charades Helpers
+// ---------------------------------------------------------------------------
+export function initCharadesState(): CharadesRoundState {
+  return {
+    activeTeamIndex: 0,
+    actorGuestId: null,
+    turnEndsAt: null,
+    status: "picking_actor",
+  };
+}
+
+export function handleCharadesAction(params: {
+  game: GameRecord;
+  roundState: GameRoundState;
+  guestId: string;
+  choice: string;
+  teams: TeamWithMembersDTO[];
+  guests: GuestRecord[];
+  includeSpicyPrompts: boolean;
+  nowMs?: number;
+}):
+  | {
+      ok: true;
+      nextRoundState: GameRoundState;
+      scoreAwards: ScoreAwardEntry[];
+    }
+  | { ok: false; error: string; status: number } {
+  const {
+    game,
+    roundState,
+    guestId,
+    choice,
+    teams,
+    guests,
+    includeSpicyPrompts,
+    nowMs = Date.now(),
+  } = params;
+  const charades = roundState.charades ?? initCharadesState();
+  const revealedTeams = [...teams].sort((a, b) => a.sortOrder - b.sortOrder);
+  const teamCount = revealedTeams.length;
+  const activeTeam =
+    teamCount > 0 ? revealedTeams[charades.activeTeamIndex % teamCount] : null;
+  const guestTeam = revealedTeams.find((t) =>
+    t.members.some((m) => m.guestId === guestId)
+  );
+  const guestName =
+    guests.find((g) => g.id === guestId)?.displayName ?? "Player";
+  const visiblePrompts = game.prompts.filter(
+    (p) => includeSpicyPrompts || p.tag !== "spicy"
+  );
+  const currentPromptText =
+    visiblePrompts[roundState.promptIndex % Math.max(1, visiblePrompts.length)]
+      ?.text ?? "Act it out!";
+
+  if (choice === "charades:claim") {
+    if (charades.status !== "picking_actor") {
+      return { ok: false, error: "An actor is already up.", status: 409 };
+    }
+    if (activeTeam && guestTeam && guestTeam.id !== activeTeam.id) {
+      return {
+        ok: false,
+        error: `Wait for ${activeTeam.name} to pick their actor!`,
+        status: 403,
+      };
+    }
+    return {
+      ok: true,
+      nextRoundState: {
+        ...roundState,
+        charades: {
+          ...charades,
+          actorGuestId: guestId,
+          status: "acting",
+          turnEndsAt: new Date(
+            nowMs + CHARADES_TURN_SECONDS * 1000
+          ).toISOString(),
+        },
+      },
+      scoreAwards: [],
+    };
+  }
+
+  if (choice === "charades:skip") {
+    if (charades.status !== "acting" || charades.actorGuestId !== guestId) {
+      return { ok: false, error: "Only the active actor can skip.", status: 403 };
+    }
+    const nextIdx =
+      visiblePrompts.length > 0
+        ? (roundState.promptIndex + 1) % visiblePrompts.length
+        : 0;
+    return {
+      ok: true,
+      nextRoundState: {
+        ...roundState,
+        promptIndex: nextIdx,
+        charades: {
+          ...charades,
+          lastOutcome: "skipped",
+        },
+      },
+      scoreAwards: [],
+    };
+  }
+
+  if (choice === "charades:got_it") {
+    if (charades.status !== "acting") {
+      return { ok: false, error: "No active acting turn.", status: 409 };
+    }
+    // Strictly prevent self-scoring by the actor or their own teammates
+    if (activeTeam && guestTeam && guestTeam.id === activeTeam.id) {
+      return {
+        ok: false,
+        error: "Only the opposing team can confirm the guess!",
+        status: 403,
+      };
+    }
+    if (!activeTeam && charades.actorGuestId === guestId) {
+      return {
+        ok: false,
+        error: "The actor cannot confirm their own guess!",
+        status: 403,
+      };
+    }
+
+    const actorName =
+      guests.find((g) => g.id === charades.actorGuestId)?.displayName ??
+      guestName;
+    const scoreAwards: ScoreAwardEntry[] = activeTeam
+      ? [
+          {
+            teamId: activeTeam.id,
+            guestId: null,
+            points: 10,
+            note: `Charades: ${actorName} nailed it!`,
+          },
+        ]
+      : charades.actorGuestId
+      ? [
+          {
+            teamId: null,
+            guestId: charades.actorGuestId,
+            points: 10,
+            note: "Charades guessed!",
+          },
+        ]
+      : [];
+
+    return {
+      ok: true,
+      nextRoundState: {
+        ...roundState,
+        charades: {
+          ...charades,
+          status: "turn_result",
+          turnEndsAt: null,
+          lastOutcome: "guessed",
+          lastActorName: actorName,
+          lastTeamName: activeTeam?.name ?? "Crew",
+          lastPromptText: currentPromptText,
+        },
+      },
+      scoreAwards,
+    };
+  }
+
+  if (choice === "charades:timeout") {
+    if (charades.status !== "acting") {
+      return { ok: false, error: "No active acting turn.", status: 409 };
+    }
+    const actorName =
+      guests.find((g) => g.id === charades.actorGuestId)?.displayName ?? "Actor";
+    return {
+      ok: true,
+      nextRoundState: {
+        ...roundState,
+        charades: {
+          ...charades,
+          status: "turn_result",
+          turnEndsAt: null,
+          lastOutcome: "timeout",
+          lastActorName: actorName,
+          lastTeamName: activeTeam?.name ?? "Crew",
+          lastPromptText: currentPromptText,
+        },
+      },
+      scoreAwards: [],
+    };
+  }
+
+  if (choice === "charades:next_turn") {
+    if (charades.status !== "turn_result") {
+      return { ok: false, error: "Finish the current turn first.", status: 409 };
+    }
+    const nextIdx =
+      visiblePrompts.length > 0
+        ? (roundState.promptIndex + 1) % visiblePrompts.length
+        : 0;
+    const nextTeamIdx =
+      teamCount > 0 ? (charades.activeTeamIndex + 1) % teamCount : 0;
+    return {
+      ok: true,
+      nextRoundState: {
+        ...roundState,
+        roundNumber: (roundState.roundNumber ?? 1) + 1,
+        promptIndex: nextIdx,
+        charades: {
+          activeTeamIndex: nextTeamIdx,
+          actorGuestId: null,
+          turnEndsAt: null,
+          status: "picking_actor",
+        },
+      },
+      scoreAwards: [],
+    };
+  }
+
+  return { ok: false, error: "Invalid Charades action.", status: 400 };
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Host Trivia Team Helpers
+// ---------------------------------------------------------------------------
+export function computeTriviaAwards(params: {
+  game: GameRecord;
+  roundState: GameRoundState;
+  teams: TeamWithMembersDTO[];
+  includeSpicyPrompts: boolean;
+}): ScoreAwardEntry[] {
+  const { game, roundState, teams, includeSpicyPrompts } = params;
+  if (roundState.pointsAwarded) return [];
+  const visible = game.prompts.filter(
+    (p) => includeSpicyPrompts || p.tag !== "spicy"
+  );
+  const prompt = visible[roundState.promptIndex % Math.max(1, visible.length)];
+  const answer = prompt?.answer?.trim().toUpperCase();
+  if (!answer) return [];
+
+  const awards: ScoreAwardEntry[] = [];
+  if (teams.length > 0 && roundState.trivia?.teamAnswers) {
+    for (const [teamId, entry] of Object.entries(roundState.trivia.teamAnswers)) {
+      if (entry.choice === answer) {
+        awards.push({
+          teamId,
+          guestId: null,
+          points: 10,
+          note: "Trivia correct answer",
+        });
+      }
+    }
+    return awards;
+  }
+
+  for (const [guestId, resp] of Object.entries(roundState.responses ?? {})) {
+    if (resp.trim().toUpperCase() === answer) {
+      awards.push({
+        teamId: null,
+        guestId,
+        points: 10,
+        note: "Trivia correct answer",
+      });
+    }
+  }
+  return awards;
 }
 
 export function buildNextPromptRoundState(params: {
@@ -252,20 +1132,31 @@ export function buildNextPromptRoundState(params: {
 
   const wsi =
     game.slug === "who_said_it"
-      ? pickWhoSaidItFact(guests, currentRoundState.whoSaidItAuthorId)
+      ? pickWhoSaidItFact(
+          guests,
+          currentRoundState.whoSaidItAuthorId,
+          game.prompts
+        )
       : null;
   const wdt =
     game.slug === "who_dropped_track"
       ? pickWhoDroppedTrack(songs, currentRoundState.trackSongId)
       : null;
-  const nextImpostorTopic =
+  const nextImpostorPrompt =
     game.slug === "impostor"
-      ? visiblePrompts[nextIdx]?.text ?? game.prompts[nextIdx]?.text
-      : currentRoundState.impostorTopic;
+      ? visiblePrompts[nextIdx] ?? game.prompts[nextIdx]
+      : undefined;
   const nextImpostorIds =
     game.slug === "impostor"
       ? dealImpostors(guests)
       : currentRoundState.impostorIds;
+
+  const nextRoles =
+    game.slug === "mafia" ? dealMafiaRoles(guests) : currentRoundState.rolesByGuestId;
+  const nextMafia =
+    game.slug === "mafia" && nextRoles
+      ? initMafiaState(guests, nextRoles, nowMs)
+      : undefined;
 
   const timers = buildNextRoundTimers(
     game.slug,
@@ -278,11 +1169,13 @@ export function buildNextPromptRoundState(params: {
     roundNumber: (currentRoundState.roundNumber ?? 1) + 1,
     promptIndex: nextIdx,
     spotlightGuestId: nextSpotlightGuestId,
+    speakerLieChoice: undefined,
     customPromptText: undefined,
     customOptionA: undefined,
     customOptionB: undefined,
     whoSaidItAuthorId: wsi?.authorId,
     whoSaidItQuote: wsi?.quote,
+    whoSaidItSource: wsi?.source,
     trackSongId: wdt?.songId,
     trackTitle: wdt?.title,
     trackArtist: wdt?.artist,
@@ -290,8 +1183,16 @@ export function buildNextPromptRoundState(params: {
     trackSpotifyTrackId: wdt?.spotifyTrackId,
     trackArtworkUrl: wdt?.artworkUrl,
     trackSubmitterId: wdt?.submitterGuestId,
-    impostorTopic: nextImpostorTopic,
+    impostorTopic: nextImpostorPrompt?.text,
+    impostorCategoryHint: nextImpostorPrompt?.categoryHint,
     impostorIds: nextImpostorIds,
+    impostorPhase: game.slug === "impostor" ? "voting" : undefined,
+    impostorCaughtIds: undefined,
+    impostorLastShotVotes: undefined,
+    rolesByGuestId: nextRoles,
+    mafia: nextMafia,
+    charades: game.slug === "charades" ? initCharadesState() : undefined,
+    trivia: game.slug === "lagos_trivia" ? { teamAnswers: {} } : undefined,
     correctChoice: undefined,
     isRevealed: false,
     pointsAwarded: false,

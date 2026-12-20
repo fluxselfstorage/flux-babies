@@ -21,14 +21,22 @@ import {
   shuffleArray,
 } from "@/lib/randomiser";
 import {
+  advanceMafiaPhase,
   applyRoundReveal,
   AUTO_PILOT_REVEAL_PAUSE_SECONDS,
-  AUTO_PILOT_VOTE_SECONDS,
   buildNextPromptRoundState,
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
+  computeTriviaAwards,
+  getVoteDurationSeconds,
+  handleCharadesAction,
+  initCharadesState,
+  initMafiaState,
   isAutoPilotVotingGame,
+  resolveImpostorLastShotPhase,
+  resolveImpostorVotePhase,
   shouldAutoRevealRound,
+  submitMafiaAction,
 } from "@/lib/game-autopilot";
 import { parseSpotifyTrackId } from "@/lib/spotify";
 import {
@@ -2230,74 +2238,308 @@ export class SupabaseRepository implements EventRepository {
     guestId: string,
     choice: string
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-    const guest = await this.getGuestById(guestId);
+    const bundle = await this.loadFullBundle();
+    const eventId = bundle.event.id;
+    const guest = bundle.guests.find((g) => g.id === guestId);
     if (!guest) {
       return { ok: false, error: "Guest record not found.", status: 404 };
     }
-    const event = await this.getPrimaryEvent();
-    const { data: sessionRow } = await this.db
-      .from("game_sessions")
-      .select("*")
-      .eq("event_id", event.id)
-      .eq("status", "active")
-      .maybeSingle();
-    if (!sessionRow) {
+    const session = bundle.gameSessions.find((s) => s.status === "active");
+    if (!session) {
       return { ok: false, error: "No active game round right now.", status: 404 };
     }
-    const session = mapGameSession(sessionRow);
+    const game = bundle.games.find((g) => g.id === session.gameId);
+    if (!game) {
+      return { ok: false, error: "Game not found.", status: 404 };
+    }
+
+    const insertAwards = async (
+      awards: Array<{ guestId?: string | null; teamId?: string | null; points: number; note: string }>
+    ) => {
+      if (awards.length === 0) return;
+      await this.db.from("game_scores").insert(
+        awards.map((a) => ({
+          event_id: eventId,
+          session_id: session.id,
+          team_id: a.teamId ?? null,
+          guest_id: a.guestId ?? null,
+          points: a.points,
+          note: a.note,
+        }))
+      );
+    };
+
+    const trimmedChoice = choice.trim();
+
+    if (game.slug === "mafia" && session.roundState.mafia) {
+      const mRes = submitMafiaAction({
+        roundState: session.roundState,
+        guestId,
+        choice: trimmedChoice,
+        guests: bundle.guests,
+      });
+      if (!mRes.ok) return mRes;
+      await insertAwards(mRes.scoreAwards);
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: mRes.nextRoundState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true };
+    }
+
+    if (game.slug === "charades" && session.roundState.charades) {
+      const revealedTeams = bundle.teams.filter((t) => t.isRevealed);
+      const cRes = handleCharadesAction({
+        game,
+        roundState: session.roundState,
+        guestId,
+        choice: trimmedChoice,
+        teams: revealedTeams,
+        guests: bundle.guests,
+        includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+      });
+      if (!cRes.ok) return cRes;
+      await insertAwards(cRes.scoreAwards);
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: cRes.nextRoundState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true };
+    }
+
     if (session.roundState.isRevealed) {
       return { ok: false, error: "Round results are already revealed!", status: 409 };
+    }
+
+    if (
+      game.slug === "impostor" &&
+      session.roundState.impostorPhase === "last_shot"
+    ) {
+      if (trimmedChoice !== "last_shot:yes" && trimmedChoice !== "last_shot:no") {
+        return {
+          ok: false,
+          error: "Confirm whether the Impostor guessed the word!",
+          status: 400,
+        };
+      }
+      const impostorIds = session.roundState.impostorIds ?? [];
+      if (impostorIds.includes(guestId)) {
+        return {
+          ok: false,
+          error: "Shout your word guess out loud — Civilians are voting!",
+          status: 403,
+        };
+      }
+      const voteVal: "yes" | "no" =
+        trimmedChoice === "last_shot:yes" ? "yes" : "no";
+      const nextVotes: Record<string, "yes" | "no"> = {
+        ...(session.roundState.impostorLastShotVotes ?? {}),
+        [guestId]: voteVal,
+      };
+      let nextState: GameRoundState = {
+        ...session.roundState,
+        impostorLastShotVotes: nextVotes,
+      };
+      const nonImpostors = bundle.guests.filter(
+        (g) => !impostorIds.includes(g.id)
+      );
+      if (
+        nonImpostors.length > 0 &&
+        nonImpostors.every((g) => Boolean(nextVotes[g.id]))
+      ) {
+        const res = resolveImpostorLastShotPhase({
+          gameName: game.name,
+          roundState: nextState,
+        });
+        nextState = res.nextRoundState;
+        await insertAwards(res.scoreAwards);
+      }
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: nextState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true };
+    }
+
+    if (
+      game.slug === "two_truths" &&
+      session.roundState.spotlightGuestId === guestId
+    ) {
+      if (!["1", "2", "3"].includes(trimmedChoice)) {
+        return {
+          ok: false,
+          error: "Pick statement #1, #2, or #3 as your lie.",
+          status: 400,
+        };
+      }
+      let nextState: GameRoundState = {
+        ...session.roundState,
+        speakerLieChoice: trimmedChoice,
+      };
+      if (
+        shouldAutoRevealRound({
+          gameSlug: game.slug,
+          roundState: nextState,
+          guests: bundle.guests,
+        })
+      ) {
+        const { nextRoundState, scoreAwards } = applyRoundReveal({
+          gameSlug: game.slug,
+          gameName: game.name,
+          roundState: nextState,
+          autoAwardPoints: true,
+        });
+        nextState = nextRoundState;
+        await insertAwards(scoreAwards);
+      }
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: nextState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true };
+    }
+
+    if (game.slug === "lagos_trivia") {
+      const letter = trimmedChoice.toUpperCase();
+      if (!["A", "B", "C", "D"].includes(letter)) {
+        return { ok: false, error: "Pick A, B, C, or D.", status: 400 };
+      }
+      const revealedTeams = bundle.teams.filter((t) => t.isRevealed);
+      const myTeam = revealedTeams.find((t) =>
+        t.members.some((m) => m.guestId === guestId)
+      );
+      if (myTeam) {
+        const existingMap = session.roundState.trivia?.teamAnswers ?? {};
+        let nextState: GameRoundState = session.roundState;
+        if (!existingMap[myTeam.id]) {
+          nextState = {
+            ...session.roundState,
+            trivia: {
+              teamAnswers: {
+                ...existingMap,
+                [myTeam.id]: {
+                  choice: letter as "A" | "B" | "C" | "D",
+                  byGuestId: guestId,
+                  byGuestName: guest.displayName,
+                },
+              },
+            },
+          };
+        }
+        const allLocked = revealedTeams.every((t) =>
+          Boolean(nextState.trivia?.teamAnswers[t.id])
+        );
+        if (allLocked) {
+          const awards = computeTriviaAwards({
+            game,
+            roundState: nextState,
+            teams: revealedTeams,
+            includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+          });
+          const visiblePrompts = game.prompts.filter(
+            (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
+          );
+          const ans =
+            visiblePrompts[
+              nextState.promptIndex % Math.max(1, visiblePrompts.length)
+            ]?.answer;
+          nextState = {
+            ...nextState,
+            isRevealed: true,
+            correctChoice: ans,
+            pointsAwarded:
+              Boolean(nextState.pointsAwarded) || awards.length > 0,
+            roundEndsAt: null,
+            autoAdvanceAt: nextState.autoPilot
+              ? new Date(
+                  Date.now() + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+                ).toISOString()
+              : null,
+          };
+          await insertAwards(awards);
+        }
+        await this.db
+          .from("game_sessions")
+          .update({ round_state: nextState })
+          .eq("id", session.id);
+        await this.bumpSyncVersion(eventId);
+        return { ok: true };
+      }
     }
 
     let nextState: GameRoundState = {
       ...session.roundState,
       responses: {
         ...session.roundState.responses,
-        [guestId]: choice.trim(),
+        [guestId]: trimmedChoice,
       },
     };
 
-    const [{ data: gameRow }, { data: guestRows }] = await Promise.all([
-      this.db.from("games").select("*").eq("id", session.gameId).maybeSingle(),
-      this.db.from("event_guests").select("*").eq("event_id", event.id),
-    ]);
-    const game = gameRow ? mapGame(gameRow) : null;
-    const guests = (guestRows ?? []).map(mapGuest);
-
     if (
-      game &&
       shouldAutoRevealRound({
         gameSlug: game.slug,
         roundState: nextState,
-        guests,
+        guests: bundle.guests,
       })
     ) {
-      const { nextRoundState, scoreAwards } = applyRoundReveal({
-        gameSlug: game.slug,
-        gameName: game.name,
-        roundState: nextState,
-        autoAwardPoints: true,
-      });
-      nextState = nextRoundState;
-      if (scoreAwards.length > 0) {
-        await this.db.from("game_scores").insert(
-          scoreAwards.map((a) => ({
-            event_id: event.id,
-            session_id: session.id,
-            guest_id: a.guestId,
-            points: a.points,
-            note: a.note,
-          }))
+      if (game.slug === "impostor") {
+        const res = resolveImpostorVotePhase({
+          gameName: game.name,
+          roundState: nextState,
+        });
+        nextState = res.nextRoundState;
+        await insertAwards(res.scoreAwards);
+      } else if (game.slug === "lagos_trivia") {
+        const revealedTeams = bundle.teams.filter((t) => t.isRevealed);
+        const awards = computeTriviaAwards({
+          game,
+          roundState: nextState,
+          teams: revealedTeams,
+          includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+        });
+        const visiblePrompts = game.prompts.filter(
+          (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
         );
+        const ans =
+          visiblePrompts[
+            nextState.promptIndex % Math.max(1, visiblePrompts.length)
+          ]?.answer;
+        nextState = {
+          ...nextState,
+          isRevealed: true,
+          correctChoice: ans,
+          pointsAwarded:
+            Boolean(nextState.pointsAwarded) || awards.length > 0,
+          roundEndsAt: null,
+          autoAdvanceAt: nextState.autoPilot
+            ? new Date(
+                Date.now() + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+              ).toISOString()
+            : null,
+        };
+        await insertAwards(awards);
+      } else {
+        const { nextRoundState, scoreAwards } = applyRoundReveal({
+          gameSlug: game.slug,
+          gameName: game.name,
+          roundState: nextState,
+          autoAwardPoints: true,
+        });
+        nextState = nextRoundState;
+        await insertAwards(scoreAwards);
       }
       await this.logActivity(
-        event.id,
+        eventId,
         "system",
         "Auto-Pilot",
         "game_round_auto_revealed",
         {
           game: game.name,
-          roundNumber: nextRoundState.roundNumber ?? 1,
+          roundNumber: nextState.roundNumber ?? 1,
         }
       );
     }
@@ -2306,7 +2548,7 @@ export class SupabaseRepository implements EventRepository {
       .from("game_sessions")
       .update({ round_state: nextState })
       .eq("id", session.id);
-    await this.bumpSyncVersion(event.id);
+    await this.bumpSyncVersion(eventId);
     return { ok: true };
   }
 
@@ -2315,7 +2557,7 @@ export class SupabaseRepository implements EventRepository {
     input: {
       sessionId: string;
       roundNumber: number;
-      phase: "voting" | "revealed";
+      phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades";
       manual?: boolean;
     }
   ): Promise<
@@ -2340,7 +2582,68 @@ export class SupabaseRepository implements EventRepository {
     }
 
     const game = bundle.games.find((g) => g.id === session.gameId);
-    if (!game || !isAutoPilotVotingGame(game.slug)) {
+    if (!game) {
+      return { ok: false, error: "Game not found.", status: 404 };
+    }
+
+    const insertAwards = async (
+      awards: Array<{ guestId?: string | null; teamId?: string | null; points: number; note: string }>
+    ) => {
+      if (awards.length === 0) return;
+      await this.db.from("game_scores").insert(
+        awards.map((a) => ({
+          event_id: eventId,
+          session_id: session.id,
+          team_id: a.teamId ?? null,
+          guest_id: a.guestId ?? null,
+          points: a.points,
+          note: a.note,
+        }))
+      );
+    };
+
+    if (input.phase === "mafia" && game.slug === "mafia") {
+      const mRes = advanceMafiaPhase({
+        roundState: session.roundState,
+        guests: bundle.guests,
+      });
+      if (!mRes.changed) return { ok: true, noop: true };
+      await insertAwards(mRes.scoreAwards);
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: mRes.nextRoundState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true, actionTaken: "advanced" };
+    }
+
+    if (input.phase === "charades" && game.slug === "charades") {
+      if (
+        !session.roundState.charades?.turnEndsAt ||
+        Date.now() + 500 < Date.parse(session.roundState.charades.turnEndsAt)
+      ) {
+        return { ok: true, noop: true };
+      }
+      const revealedTeams = bundle.teams.filter((t) => t.isRevealed);
+      const cRes = handleCharadesAction({
+        game,
+        roundState: session.roundState,
+        guestId,
+        choice: "charades:timeout",
+        teams: revealedTeams,
+        guests: bundle.guests,
+        includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+      });
+      if (!cRes.ok) return { ok: true, noop: true };
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: cRes.nextRoundState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true, actionTaken: "revealed" };
+    }
+
+    if (!isAutoPilotVotingGame(game.slug)) {
       return {
         ok: false,
         error: "This game does not use Auto-Pilot rounds.",
@@ -2348,8 +2651,34 @@ export class SupabaseRepository implements EventRepository {
       };
     }
 
+    if (input.phase === "last_shot" && game.slug === "impostor") {
+      if (session.roundState.impostorPhase !== "last_shot") {
+        return { ok: true, noop: true };
+      }
+      const endsMs = session.roundState.roundEndsAt
+        ? Date.parse(session.roundState.roundEndsAt)
+        : NaN;
+      if (!Number.isNaN(endsMs) && Date.now() + 500 < endsMs) {
+        return { ok: false, error: "Last-Shot timer is still active.", status: 409 };
+      }
+      const res = resolveImpostorLastShotPhase({
+        gameName: game.name,
+        roundState: session.roundState,
+      });
+      await insertAwards(res.scoreAwards);
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: res.nextRoundState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true, actionTaken: "revealed" };
+    }
+
     if (input.phase === "voting") {
-      if (session.roundState.isRevealed) {
+      if (
+        session.roundState.isRevealed ||
+        session.roundState.impostorPhase === "last_shot"
+      ) {
         return { ok: true, noop: true };
       }
       if (
@@ -2363,23 +2692,52 @@ export class SupabaseRepository implements EventRepository {
         return { ok: false, error: "Voting round is still active.", status: 409 };
       }
 
-      const { nextRoundState, scoreAwards } = applyRoundReveal({
-        gameSlug: game.slug,
-        gameName: game.name,
-        roundState: session.roundState,
-        autoAwardPoints: true,
-      });
-
-      if (scoreAwards.length > 0) {
-        await this.db.from("game_scores").insert(
-          scoreAwards.map((a) => ({
-            event_id: eventId,
-            session_id: session.id,
-            guest_id: a.guestId,
-            points: a.points,
-            note: a.note,
-          }))
+      let nextRoundState = session.roundState;
+      if (game.slug === "impostor") {
+        const res = resolveImpostorVotePhase({
+          gameName: game.name,
+          roundState: session.roundState,
+        });
+        nextRoundState = res.nextRoundState;
+        await insertAwards(res.scoreAwards);
+      } else if (game.slug === "lagos_trivia") {
+        const revealedTeams = bundle.teams.filter((t) => t.isRevealed);
+        const awards = computeTriviaAwards({
+          game,
+          roundState: session.roundState,
+          teams: revealedTeams,
+          includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+        });
+        const visiblePrompts = game.prompts.filter(
+          (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
         );
+        const ans =
+          visiblePrompts[
+            session.roundState.promptIndex % Math.max(1, visiblePrompts.length)
+          ]?.answer;
+        nextRoundState = {
+          ...session.roundState,
+          isRevealed: true,
+          correctChoice: ans,
+          pointsAwarded:
+            Boolean(session.roundState.pointsAwarded) || awards.length > 0,
+          roundEndsAt: null,
+          autoAdvanceAt: session.roundState.autoPilot
+            ? new Date(
+                Date.now() + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+              ).toISOString()
+            : null,
+        };
+        await insertAwards(awards);
+      } else {
+        const res = applyRoundReveal({
+          gameSlug: game.slug,
+          gameName: game.name,
+          roundState: session.roundState,
+          autoAwardPoints: true,
+        });
+        nextRoundState = res.nextRoundState;
+        await insertAwards(res.scoreAwards);
       }
 
       await this.db
@@ -2452,6 +2810,44 @@ export class SupabaseRepository implements EventRepository {
     return { ok: true, actionTaken: "advanced" };
   }
 
+  async startGameAsGuest(
+    guestId: string,
+    gameId: string
+  ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+    const bundle = await this.loadFullBundle();
+    const guest = bundle.guests.find((g) => g.id === guestId);
+    if (!guest) {
+      return { ok: false, error: "Guest record not found.", status: 404 };
+    }
+    if (bundle.event.activeStageKey === "before_arrival") {
+      return {
+        ok: false,
+        error: "Games unlock live on Dec 23!",
+        status: 403,
+      };
+    }
+    const existingActive = bundle.gameSessions.find(
+      (s) => s.status === "active"
+    );
+    if (existingActive) {
+      return {
+        ok: false,
+        error: "A game is already live right now.",
+        status: 409,
+      };
+    }
+    const game = bundle.games.find((g) => g.id === gameId);
+    if (!game) {
+      return { ok: false, error: "Game not found.", status: 404 };
+    }
+    await this.mutateGameSession(guest.displayName, {
+      action: "start",
+      gameId,
+      autoPilot: isAutoPilotVotingGame(game.slug),
+    });
+    return { ok: true };
+  }
+
   async mutateGameSession(
     adminName: string,
     input: GameSessionActionInput
@@ -2474,7 +2870,7 @@ export class SupabaseRepository implements EventRepository {
       const defaultSpotlight = (checkedIn[0] ?? bundle.guests[0])?.id;
       const wsi =
         game.slug === "who_said_it"
-          ? pickWhoSaidItFact(bundle.guests)
+          ? pickWhoSaidItFact(bundle.guests, undefined, game.prompts)
           : null;
       const wdt =
         game.slug === "who_dropped_track"
@@ -2482,13 +2878,19 @@ export class SupabaseRepository implements EventRepository {
           : null;
       const roles =
         game.slug === "mafia" ? dealMafiaRoles(bundle.guests) : undefined;
+      const mafia =
+        game.slug === "mafia" && roles
+          ? initMafiaState(bundle.guests, roles)
+          : undefined;
       const startVisiblePrompts = game.prompts.filter(
         (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
       );
-      const impostorTopic =
+      const impostorPrompt =
         game.slug === "impostor"
-          ? startVisiblePrompts[0]?.text ?? game.prompts[0]?.text
+          ? startVisiblePrompts[0] ?? game.prompts[0]
           : undefined;
+      const impostorTopic = impostorPrompt?.text;
+      const impostorCategoryHint = impostorPrompt?.categoryHint;
       const impostorIds =
         game.slug === "impostor" ? dealImpostors(bundle.guests) : undefined;
 
@@ -2502,6 +2904,7 @@ export class SupabaseRepository implements EventRepository {
           game.slug === "two_truths" ? defaultSpotlight : undefined,
         whoSaidItAuthorId: wsi?.authorId,
         whoSaidItQuote: wsi?.quote,
+        whoSaidItSource: wsi?.source,
         trackSongId: wdt?.songId,
         trackTitle: wdt?.title,
         trackArtist: wdt?.artist,
@@ -2513,8 +2916,13 @@ export class SupabaseRepository implements EventRepository {
         pointsAwarded: false,
         responses: {},
         rolesByGuestId: roles,
+        mafia,
+        charades: game.slug === "charades" ? initCharadesState() : undefined,
+        trivia: game.slug === "lagos_trivia" ? { teamAnswers: {} } : undefined,
         impostorTopic,
+        impostorCategoryHint,
         impostorIds,
+        impostorPhase: game.slug === "impostor" ? "voting" : undefined,
         ...timers,
       };
       await this.db.from("game_sessions").insert({
@@ -2615,6 +3023,9 @@ export class SupabaseRepository implements EventRepository {
           ...nextState,
           roundNumber: (session.roundState.roundNumber ?? 1) + 1,
           impostorIds: dealImpostors(bundle.guests),
+          impostorPhase: "voting",
+          impostorCaughtIds: undefined,
+          impostorLastShotVotes: undefined,
           responses: {},
           isRevealed: false,
           pointsAwarded: false,
@@ -2622,7 +3033,9 @@ export class SupabaseRepository implements EventRepository {
         };
         await this.logActivity(eventId, "admin", adminName, "impostors_dealt");
       } else {
-        nextState.rolesByGuestId = dealMafiaRoles(bundle.guests);
+        const newRoles = dealMafiaRoles(bundle.guests);
+        nextState.rolesByGuestId = newRoles;
+        nextState.mafia = initMafiaState(bundle.guests, newRoles);
         await this.logActivity(eventId, "admin", adminName, "mafia_roles_dealt");
       }
     } else if (input.action === "set_autopilot") {
@@ -2631,7 +3044,7 @@ export class SupabaseRepository implements EventRepository {
       if (input.autoPilot && isVoting) {
         if (!session.roundState.isRevealed) {
           nextState.roundEndsAt = new Date(
-            Date.now() + AUTO_PILOT_VOTE_SECONDS * 1000
+            Date.now() + getVoteDurationSeconds(game?.slug ?? "") * 1000
           ).toISOString();
           nextState.autoAdvanceAt = null;
         } else {

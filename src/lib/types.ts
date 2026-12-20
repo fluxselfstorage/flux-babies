@@ -368,8 +368,64 @@ export interface GamePrompt {
   text: string;
   optionA?: string;
   optionB?: string;
+  optionC?: string;
+  optionD?: string;
+  categoryHint?: string; // Server-only Impostor hint — NEVER sent in gamesLibrary DTO
+  authorName?: string; // Server-only group chat quote author — NEVER sent in guest DTO
   answer?: string; // Admin-only (Trivia key) — NEVER sent in guest DTO
   tag: VibeTag;
+}
+
+export interface MafiaGameState {
+  phase: "peek" | "night" | "day_vote" | "game_over";
+  dayNumber: number;
+  aliveGuestIds: string[];
+  eliminated: Array<{
+    guestId: string;
+    displayName: string;
+    role: MafiaRole;
+    reason: "mafia" | "voted_out";
+    dayNumber: number;
+  }>;
+  nightActions: Record<string, string>;
+  detectiveClues: Record<
+    string,
+    Array<{
+      targetGuestId: string;
+      targetName: string;
+      isMafia: boolean;
+      dayNumber: number;
+    }>
+  >;
+  dayVotes: Record<string, string>;
+  lastDawnSummary: string;
+  winner: "town" | "mafia" | null;
+  doctorSaveGuestIds: string[];
+  detectiveHitGuestIds: string[];
+  phaseEndsAt: string | null;
+  readyGuestIds?: string[];
+}
+
+export interface CharadesRoundState {
+  activeTeamIndex: number;
+  actorGuestId: string | null;
+  turnEndsAt: string | null;
+  status: "picking_actor" | "acting" | "turn_result";
+  lastOutcome?: "guessed" | "skipped" | "timeout";
+  lastActorName?: string;
+  lastTeamName?: string;
+  lastPromptText?: string;
+}
+
+export interface TriviaRoundState {
+  teamAnswers: Record<
+    string,
+    {
+      choice: "A" | "B" | "C" | "D";
+      byGuestId: string;
+      byGuestName: string;
+    }
+  >;
 }
 
 export interface GameRecord {
@@ -401,6 +457,8 @@ export interface GameRoundState {
   spotlightGuestId?: string;
   whoSaidItAuthorId?: string;
   whoSaidItQuote?: string;
+  whoSaidItSource?: "rsvp" | "group_chat";
+  speakerLieChoice?: string;
   trackSongId?: string;
   trackTitle?: string;
   trackArtist?: string;
@@ -414,7 +472,14 @@ export interface GameRoundState {
   responses: Record<string, string>; // guestId -> choice
   rolesByGuestId?: Record<string, MafiaRole>;
   impostorTopic?: string;
+  impostorCategoryHint?: string;
   impostorIds?: string[];
+  impostorPhase?: "voting" | "last_shot" | "revealed";
+  impostorCaughtIds?: string[];
+  impostorLastShotVotes?: Record<string, "yes" | "no">;
+  mafia?: MafiaGameState;
+  charades?: CharadesRoundState;
+  trivia?: TriviaRoundState;
   autoPilot?: boolean;
   roundEndsAt?: string | null;
   autoAdvanceAt?: string | null;
@@ -530,18 +595,88 @@ export interface ActiveGamePublicDTO {
   roundEndsAt: string | null;
   autoAdvanceAt: string | null;
   // Revealed-only fields (strictly undefined/null until isRevealed === true):
-  tally?: Array<{ key: string; label: string; count: number }>;
+  tally?: Array<{
+    key: string;
+    label: string;
+    count: number;
+    voterNames?: string[];
+  }>;
   revealedAuthorName?: string | null;
+  whoSaidItSource?: "rsvp" | "group_chat";
   revealedCorrectChoice?: string | null;
   revealedImpostorNames?: string[];
   revealedImpostorTopic?: string;
+  // Two Truths zero-host speaker view:
+  isSpotlightMe?: boolean;
+  speakerLieLocked?: boolean;
   // Private Mafia role ONLY for the current guest:
   mySecretRole?: MafiaRole | null;
+  mafiaState?: {
+    phase: MafiaGameState["phase"];
+    dayNumber: number;
+    aliveGuestIds: string[];
+    eliminated: MafiaGameState["eliminated"];
+    lastDawnSummary: string;
+    winner: "town" | "mafia" | null;
+    myMafiaPartnerNames: string[];
+    myDetectiveClues: Array<{
+      targetGuestId: string;
+      targetName: string;
+      isMafia: boolean;
+      dayNumber: number;
+    }>;
+    myActionSubmitted: boolean;
+    submittedCount: number;
+    totalNeeded: number;
+    phaseEndsAt: string | null;
+    isAlive: boolean;
+  };
   // Private Impostor card ONLY for the current guest:
   impostorCard?: {
     isImpostor: boolean;
     word: string | null;
+    categoryHint?: string | null;
   } | null;
+  impostorPhase?: "voting" | "last_shot" | "revealed";
+  caughtImpostorNames?: string[];
+  myLastShotVote?: "yes" | "no" | null;
+  lastShotCounts?: {
+    yes: number;
+    no: number;
+    totalNonImpostors: number;
+  };
+  // Zero-Host Charades:
+  charadesState?: {
+    activeTeamIndex: number;
+    activeTeamId: string | null;
+    activeTeamName: string;
+    actorGuestId: string | null;
+    actorName: string | null;
+    isMyTeamActive: boolean;
+    isActorMe: boolean;
+    isOpposingTeam: boolean;
+    status: CharadesRoundState["status"];
+    turnEndsAt: string | null;
+    secretPrompt: string | null;
+    lastOutcome?: CharadesRoundState["lastOutcome"];
+    lastActorName?: string;
+    lastTeamName?: string;
+    lastPromptText?: string;
+  };
+  // Zero-Host Trivia:
+  triviaState?: {
+    myTeamId: string | null;
+    myTeamName: string | null;
+    myTeamChoice: string | null;
+    teamAnswers: Array<{
+      teamId: string;
+      teamName: string;
+      color: string;
+      locked: boolean;
+      choice?: string;
+      byGuestName?: string;
+    }>;
+  };
 }
 
 export interface PollPublicDTO {

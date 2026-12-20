@@ -1,16 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
-  Camera,
   Check,
+  CheckCircle2,
   Disc3,
   ExternalLink,
   Eye,
   Gamepad2,
   Lock,
+  Play,
   ShieldAlert,
+  Shuffle,
+  Skull,
+  Sparkles,
+  Trophy,
+  Users,
   Zap,
 } from "lucide-react";
 import type {
@@ -19,17 +25,22 @@ import type {
   MafiaRole,
 } from "@/lib/types";
 import {
+  AUTO_PILOT_TRIVIA_SECONDS,
   AUTO_PILOT_VOTE_SECONDS,
+  CHARADES_TURN_SECONDS,
+  IMPOSTOR_LAST_SHOT_SECONDS,
   isAutoPilotVotingGame,
 } from "@/lib/game-autopilot";
 import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { LivePollCard } from "@/components/guest/LivePollCard";
+import { MiniConfettiBurst } from "@/components/guest/MiniConfettiBurst";
 
 const MAFIA_POWER: Record<MafiaRole, string> = {
   Mafia:
-    "Blend in by day. Quietly pick one villager each night with fellow Mafia.",
-  Doctor: "Each night, choose one player to protect from elimination.",
-  Detective: "Each night, inspect one player to learn if they are Mafia.",
+    "Blend in by day. Quietly eliminate one villager each night with your partner.",
+  Doctor: "Each night, protect one player from elimination (+10 pts per save!).",
+  Detective:
+    "Each night, inspect one player to learn if they are Mafia (+5 pts per catch!).",
   Villager:
     "Read the room, spot the lies, and vote out the Mafia during the day.",
 };
@@ -51,14 +62,14 @@ function CountdownRing({
   const strokeDashoffset = circumference * (1 - progress);
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F5F6] border border-[#E5E7EB] px-2 py-0.5 text-[11px] font-mono font-semibold text-[#0E2A1F] tabular-nums">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F5F0] border border-[#E7E3DA] px-2 py-0.5 text-[11px] font-mono font-semibold text-[#0E2A1F] tabular-nums">
       <svg className="h-4 w-4 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
         <circle
           cx="12"
           cy="12"
           r={radius}
           fill="none"
-          stroke="#E5E7EB"
+          stroke="#E7E3DA"
           strokeWidth="2.5"
         />
         <circle
@@ -66,15 +77,99 @@ function CountdownRing({
           cy="12"
           r={radius}
           fill="none"
-          stroke="#0E2A1F"
+          stroke={secsLeft <= 5 ? "#DC2626" : "#0E2A1F"}
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={strokeDashoffset}
         />
       </svg>
-      <span>{secsLeft}s</span>
+      <span className={secsLeft <= 5 ? "text-red-600" : ""}>{secsLeft}s</span>
     </span>
+  );
+}
+
+function CruiseDeckCard({
+  prompts,
+  myGroupNames,
+}: {
+  prompts: ActiveGamePublicDTO["game"]["prompts"];
+  myGroupNames: string[];
+}) {
+  const [deckIdx, setDeckIdx] = useState(0);
+  const safeDeck = prompts.length > 0 ? prompts : [];
+  const card = safeDeck[deckIdx % Math.max(1, safeDeck.length)];
+
+  if (!card) return null;
+
+  return (
+    <div className="space-y-3">
+      {myGroupNames.length > 0 && (
+        <div className="rounded-xl bg-[#FBF7EE] border border-amber-200/80 px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#111827]">
+          <Users className="h-4 w-4 text-amber-700 shrink-0" />
+          <span>
+            <strong className="font-semibold">Your walk crew:</strong>{" "}
+            {myGroupNames.join(" · ")}
+          </span>
+        </div>
+      )}
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={card.id}
+          initial={{ opacity: 0, x: 24, rotate: 1.5 }}
+          animate={{ opacity: 1, x: 0, rotate: 0 }}
+          exit={{ opacity: 0, x: -24, rotate: -1.5 }}
+          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          className="rounded-2xl bg-[#0E2A1F] text-white p-5 min-h-[150px] flex flex-col justify-between shadow-sm"
+        >
+          <div className="flex items-center justify-between text-xs text-emerald-300 font-medium">
+            <span className="inline-flex items-center gap-1">
+              <Sparkles className="h-3.5 w-3.5" />
+              Cruise Card {deckIdx + 1} / {safeDeck.length}
+            </span>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] capitalize text-white/80">
+              {card.tag}
+            </span>
+          </div>
+          <p className="font-display text-lg font-bold leading-snug py-3">
+            “{card.text}”
+          </p>
+          <p className="text-[11px] text-white/60">
+            Pocket your phones and talk this one out.
+          </p>
+        </motion.div>
+      </AnimatePresence>
+
+      <div className="flex gap-2">
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.96 }}
+          onClick={() =>
+            setDeckIdx((prev) => (prev + 1) % Math.max(1, safeDeck.length))
+          }
+          className="flex-1 h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-semibold cursor-pointer"
+        >
+          Next Card →
+        </motion.button>
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.96 }}
+          onClick={() => {
+            if (safeDeck.length <= 1) return;
+            let next = deckIdx;
+            while (next === deckIdx) {
+              next = Math.floor(Math.random() * safeDeck.length);
+            }
+            setDeckIdx(next);
+          }}
+          className="h-11 px-4 rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] text-[#0E2A1F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          Shuffle
+        </motion.button>
+      </div>
+    </div>
   );
 }
 
@@ -102,7 +197,11 @@ function ActiveGameCard({
   const showPrivateCard = holding || pinned;
   const { game } = activeGame;
   const isVotingGame = isAutoPilotVotingGame(game.slug);
-  const roundKey = `${activeGame.sessionId}:${activeGame.roundNumber}`;
+  const roundKey = `${activeGame.sessionId}:${activeGame.roundNumber}:${
+    activeGame.impostorPhase ?? ""
+  }:${activeGame.mafiaState?.phase ?? ""}:${
+    activeGame.charadesState?.status ?? ""
+  }`;
   const selectedChoice =
     optimisticVote?.roundKey === roundKey &&
     optimisticVote.serverChoice === activeGame.myChoice
@@ -111,45 +210,56 @@ function ActiveGameCard({
   const checkedInCrew = data.attendees.filter((a) => Boolean(a.checkedInAt));
   const voteCrew = checkedInCrew.length > 0 ? checkedInCrew : data.attendees;
 
-  const activeDeadline = isVotingGame
+  const isImpostorLastShot =
+    game.slug === "impostor" && activeGame.impostorPhase === "last_shot";
+  const isMafiaZeroHost = game.slug === "mafia" && Boolean(activeGame.mafiaState);
+  const isCharadesZeroHost =
+    game.slug === "charades" && Boolean(activeGame.charadesState);
+
+  const activeDeadline = isMafiaZeroHost
+    ? activeGame.mafiaState?.phaseEndsAt ?? null
+    : isCharadesZeroHost && activeGame.charadesState?.status === "acting"
+    ? activeGame.charadesState?.turnEndsAt ?? null
+    : isVotingGame
     ? !activeGame.isRevealed
       ? activeGame.roundEndsAt
       : activeGame.autoAdvanceAt
     : null;
-  const deadlineMs =
-    activeGame.autoPilot && activeDeadline ? Date.parse(activeDeadline) : NaN;
-  const hasValidDeadline =
-    activeGame.autoPilot &&
-    Boolean(activeDeadline) &&
-    !Number.isNaN(deadlineMs);
-  const remainingMs =
-    hasValidDeadline && nowMs !== null
-      ? Math.max(0, deadlineMs - nowMs)
-      : null;
 
-  const advancePhase: "voting" | "revealed" = !activeGame.isRevealed
-    ? "voting"
-    : "revealed";
-  const targetFireKey = `${activeGame.sessionId}:${activeGame.roundNumber}:${advancePhase}`;
+  const deadlineMs = activeDeadline ? Date.parse(activeDeadline) : NaN;
+  const shouldTick =
+    Boolean(activeDeadline) &&
+    !Number.isNaN(deadlineMs) &&
+    (isMafiaZeroHost || isCharadesZeroHost || activeGame.autoPilot);
+  const remainingMs =
+    shouldTick && nowMs !== null ? Math.max(0, deadlineMs - nowMs) : null;
+
+  const advancePhase: "voting" | "revealed" | "last_shot" | "mafia" | "charades" =
+    isMafiaZeroHost
+      ? "mafia"
+      : isCharadesZeroHost
+      ? "charades"
+      : isImpostorLastShot
+      ? "last_shot"
+      : !activeGame.isRevealed
+      ? "voting"
+      : "revealed";
+  const targetFireKey = `${activeGame.sessionId}:${activeGame.roundNumber}:${advancePhase}:${activeDeadline ?? ""}`;
 
   useEffect(() => {
-    if (!hasValidDeadline) return;
+    if (!shouldTick) return;
     const initTimer = window.setTimeout(() => setNowMs(Date.now()), 0);
     const interval = window.setInterval(() => setNowMs(Date.now()), 250);
     return () => {
       window.clearTimeout(initTimer);
       window.clearInterval(interval);
     };
-  }, [hasValidDeadline, activeDeadline]);
+  }, [shouldTick, activeDeadline]);
 
   useEffect(() => {
-    if (!hasValidDeadline || remainingMs === null || remainingMs > 0) {
-      return;
-    }
-    if (firedKeyRef.current === targetFireKey) {
-      return;
-    }
-    const jitterMs = 150 + Math.floor(Math.random() * 500);
+    if (!shouldTick || remainingMs === null || remainingMs > 0) return;
+    if (firedKeyRef.current === targetFireKey) return;
+    const jitterMs = 150 + Math.floor(Math.random() * 450);
     const timer = window.setTimeout(async () => {
       if (firedKeyRef.current === targetFireKey) return;
       firedKeyRef.current = targetFireKey;
@@ -161,7 +271,6 @@ function ActiveGameCard({
             sessionId: activeGame.sessionId,
             roundNumber: activeGame.roundNumber,
             phase: advancePhase,
-            manual: false,
           }),
         });
         await onRefresh();
@@ -169,22 +278,25 @@ function ActiveGameCard({
         firedKeyRef.current = null;
       }
     }, jitterMs);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
+    return () => window.clearTimeout(timer);
   }, [
     activeGame.roundNumber,
     activeGame.sessionId,
     advancePhase,
-    hasValidDeadline,
     onRefresh,
     remainingMs,
+    shouldTick,
     targetFireKey,
   ]);
 
   async function submitChoice(choice: string, withHaptic = false) {
-    if (activeGame.isRevealed) return;
+    if (
+      activeGame.isRevealed &&
+      !isCharadesZeroHost &&
+      !isMafiaZeroHost
+    ) {
+      return;
+    }
     setOptimisticVote({
       roundKey,
       serverChoice: activeGame.myChoice,
@@ -202,48 +314,103 @@ function ActiveGameCard({
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         setOptimisticVote(null);
-        setVoteError(json.error ?? "Could not save your vote. Try again.");
+        setVoteError(json.error ?? "Could not save your move. Try again.");
         return;
       }
       await onRefresh();
     } catch {
       setOptimisticVote(null);
-      setVoteError("Network error while saving your vote.");
+      setVoteError("Network error while saving your move.");
     } finally {
       setSubmitting(false);
     }
   }
 
+  const ringTotalSeconds = isImpostorLastShot
+    ? IMPOSTOR_LAST_SHOT_SECONDS
+    : isCharadesZeroHost
+    ? CHARADES_TURN_SECONDS
+    : game.slug === "lagos_trivia"
+    ? AUTO_PILOT_TRIVIA_SECONDS
+    : isMafiaZeroHost
+    ? activeGame.mafiaState?.phase === "peek"
+      ? 15
+      : activeGame.mafiaState?.phase === "night"
+      ? 25
+      : 90
+    : AUTO_PILOT_VOTE_SECONDS;
+
+  const myPairGroup = data.revealedPairingRound?.groups.find((g) =>
+    g.members.some((m) => m.guestId === data.self.id)
+  );
+  const myPairNames = myPairGroup
+    ? myPairGroup.members.map((m) =>
+        m.guestId === data.self.id ? "You" : m.displayName.split(" ")[0]
+      )
+    : [];
+
+  // Unpopular Opinions minority/deadlock calculation
+  const wyrTally =
+    game.slug === "would_you_rather" && activeGame.isRevealed
+      ? activeGame.tally ?? []
+      : [];
+  const wyrA = wyrTally.find((r) => r.key === "A");
+  const wyrB = wyrTally.find((r) => r.key === "B");
+  const wyrCallout = (() => {
+    if (!wyrA || !wyrB || wyrA.count + wyrB.count === 0) return null;
+    if (wyrA.count === wyrB.count) {
+      return "50/50 Deadlock! Both sides get 45s to defend their stance!";
+    }
+    const minority = wyrA.count < wyrB.count ? wyrA : wyrB;
+    const names = (minority.voterNames ?? []).join(", ");
+    return names
+      ? `${names} — 45s to explain yourselves!`
+      : "Minority side — 45s to explain yourselves!";
+  })();
+
+  const isImpostorSelf = Boolean(activeGame.impostorCard?.isImpostor);
+
   return (
     <motion.div
-      key={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.isRevealed}`}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-      className="rounded-2xl bg-white text-[#111827] border border-[#0E2A1F]/20 p-5 space-y-4 shadow-sm"
+      key={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.isRevealed}-${activeGame.impostorPhase ?? ""}-${activeGame.mafiaState?.phase ?? ""}-${activeGame.charadesState?.status ?? ""}`}
+      initial={{ opacity: 0, y: 8, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+      className="relative rounded-2xl bg-white text-[#111827] border border-[#0E2A1F]/20 p-5 space-y-4 shadow-sm"
     >
+      {(activeGame.isRevealed ||
+        activeGame.mafiaState?.phase === "game_over" ||
+        activeGame.charadesState?.lastOutcome === "guessed") && (
+        <MiniConfettiBurst
+          triggerKey={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.charadesState?.lastOutcome ?? "rev"}`}
+        />
+      )}
+
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-[#0E2A1F] px-3 py-1 text-xs font-semibold">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" />
+          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
           Live Game
         </span>
         <div className="flex items-center gap-2">
-          {isVotingGame &&
-            activeGame.autoPilot &&
-            !activeGame.isRevealed &&
-            remainingMs !== null && (
-              <CountdownRing
-                remainingMs={remainingMs}
-                totalSeconds={AUTO_PILOT_VOTE_SECONDS}
-              />
+          {remainingMs !== null && !activeGame.isRevealed && (
+            <CountdownRing
+              remainingMs={remainingMs}
+              totalSeconds={ringTotalSeconds}
+            />
+          )}
+          {isVotingGame && !isImpostorLastShot && (
+            <span className="text-xs font-medium text-[#6B7280] tabular-nums">
+              {activeGame.totalResponses} / {activeGame.eligibleVoters}
+            </span>
+          )}
+          {isMafiaZeroHost &&
+            activeGame.mafiaState &&
+            activeGame.mafiaState.phase !== "game_over" && (
+              <span className="text-xs font-medium text-[#6B7280] tabular-nums">
+                {activeGame.mafiaState.submittedCount} /{" "}
+                {activeGame.mafiaState.totalNeeded}
+              </span>
             )}
-          <span className="text-xs font-medium text-[#6B7280] tabular-nums">
-            {isVotingGame
-              ? `${activeGame.totalResponses} / ${activeGame.eligibleVoters} locked in`
-              : `${activeGame.totalResponses} ${
-                  activeGame.totalResponses === 1 ? "vote" : "votes"
-                }`}
-          </span>
         </div>
       </div>
 
@@ -261,7 +428,7 @@ function ActiveGameCard({
         )}
       </div>
 
-      {/* 0. Impostor (Undercover) — Private Hold-to-Peek Card + Offline Clues + Vote */}
+      {/* 0. Impostor (Undercover) */}
       {game.slug === "impostor" && (
         <div className="space-y-4">
           <div
@@ -275,12 +442,6 @@ function ActiveGameCard({
               <span className="flex items-center gap-1.5 font-medium text-emerald-300">
                 <Lock className="h-3.5 w-3.5" />
                 Private Card
-                {activeGame.totalPrompts > 0 && (
-                  <span className="text-white/60 font-normal">
-                    · Round {activeGame.promptIndex + 1} of{" "}
-                    {activeGame.totalPrompts}
-                  </span>
-                )}
               </span>
               <button
                 type="button"
@@ -305,15 +466,20 @@ function ActiveGameCard({
                     <p className="font-display text-base font-extrabold tracking-tight">
                       YOU ARE THE IMPOSTOR — BLEND IN
                     </p>
+                    {activeGame.impostorCard.categoryHint && (
+                      <p className="inline-flex rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold">
+                        Category Hint: {activeGame.impostorCard.categoryHint}
+                      </p>
+                    )}
                     <p className="text-xs text-white/90">
-                      You don&apos;t know the word. Listen to everyone&apos;s
-                      1-word clues and bluff smoothly.
+                      Listen to everyone&apos;s 1-word clues and vote with the
+                      group!
                     </p>
                   </div>
                 ) : (
                   <div className="rounded-xl bg-white text-[#0E2A1F] p-4 space-y-1 text-center">
                     <p className="text-[11px] font-semibold text-[#6B7280]">
-                      Secret Lagos Word
+                      Secret Word
                     </p>
                     <p className="font-display text-2xl font-extrabold tracking-tight">
                       {activeGame.impostorCard.word ?? "Ready"}
@@ -336,12 +502,65 @@ function ActiveGameCard({
               )
             ) : (
               <p className="text-xs text-white/75">
-                Waiting for the host to deal this round&apos;s cards.
+                Dealing this round&apos;s cards...
               </p>
             )}
           </div>
 
-          {!activeGame.isRevealed ? (
+          {isImpostorLastShot ? (
+            <div className="rounded-2xl bg-[#FBF7EE] border-2 border-amber-400 p-4 space-y-3 text-center">
+              <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                Last-Shot Guess (+5 pts)
+              </p>
+              <p className="font-display text-lg font-bold text-[#111827]">
+                Caught:{" "}
+                {(activeGame.caughtImpostorNames ?? []).join(" & ") ||
+                  "Impostor"}
+              </p>
+              <p className="text-xs text-[#4B5563]">
+                {isImpostorSelf
+                  ? "Shout your ONE guess for the secret word out loud right now!"
+                  : "Listen to their guess — did they nail the secret word?"}
+              </p>
+              {!isImpostorSelf && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    disabled={submitting}
+                    onClick={() => void submitChoice("last_shot:yes", true)}
+                    className={`h-11 rounded-xl text-xs font-bold border cursor-pointer ${
+                      activeGame.myLastShotVote === "yes"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-white text-emerald-800 border-emerald-300"
+                    }`}
+                  >
+                    They Nailed It (+5)
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    disabled={submitting}
+                    onClick={() => void submitChoice("last_shot:no", true)}
+                    className={`h-11 rounded-xl text-xs font-bold border cursor-pointer ${
+                      activeGame.myLastShotVote === "no"
+                        ? "bg-red-600 text-white border-red-600"
+                        : "bg-white text-red-700 border-red-200"
+                    }`}
+                  >
+                    Wrong Guess
+                  </motion.button>
+                </div>
+              )}
+              {activeGame.lastShotCounts && (
+                <p className="text-[11px] font-mono text-[#6B7280]">
+                  Votes: {activeGame.lastShotCounts.yes} Yes ·{" "}
+                  {activeGame.lastShotCounts.no} No (
+                  {activeGame.lastShotCounts.totalNonImpostors} civilians)
+                </p>
+              )}
+            </div>
+          ) : !activeGame.isRevealed ? (
             <div className="space-y-2">
               <p className="text-xs font-semibold text-[#4B5563]">
                 Who do you think the Impostor is?
@@ -350,20 +569,21 @@ function ActiveGameCard({
                 {voteCrew.map((person) => {
                   const selected = selectedChoice === person.id;
                   return (
-                    <button
+                    <motion.button
                       key={person.id}
                       type="button"
+                      whileTap={{ scale: 0.96 }}
                       disabled={submitting}
                       onClick={() => void submitChoice(person.id, true)}
                       className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                         selected
                           ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
-                          : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB] hover:border-[#0E2A1F]/40"
+                          : "bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] hover:border-[#0E2A1F]/40"
                       }`}
                     >
                       <span className="truncate">{person.displayName}</span>
                       {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                    </button>
+                    </motion.button>
                   );
                 })}
               </div>
@@ -397,7 +617,7 @@ function ActiveGameCard({
                 return (
                   <div
                     key={row.key}
-                    className="relative rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
+                    className="relative rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
                   >
                     <div
                       className="absolute inset-y-0 left-0 bg-emerald-500/15"
@@ -421,7 +641,7 @@ function ActiveGameCard({
           <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1.5">
             <p className="text-xs font-medium text-emerald-300">
               {game.slug === "who_said_it"
-                ? "Anonymous Fun Fact"
+                ? "Who Said It?"
                 : `Prompt ${activeGame.promptIndex + 1} of ${Math.max(
                     1,
                     activeGame.totalPrompts
@@ -429,7 +649,7 @@ function ActiveGameCard({
             </p>
             <p className="font-display text-lg font-bold leading-snug">
               {game.slug === "who_said_it"
-                ? `“${activeGame.currentPrompt?.text ?? "Waiting for prompt..."}”`
+                ? `“${activeGame.currentPrompt?.text ?? "Waiting for quote..."}”`
                 : activeGame.currentPrompt?.text ?? "Ready!"}
             </p>
           </div>
@@ -439,28 +659,39 @@ function ActiveGameCard({
               {voteCrew.map((person) => {
                 const selected = selectedChoice === person.id;
                 return (
-                  <button
+                  <motion.button
                     key={person.id}
                     type="button"
+                    whileTap={{ scale: 0.96 }}
                     disabled={submitting}
                     onClick={() => void submitChoice(person.id, true)}
                     className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                       selected
                         ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
-                        : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB] hover:border-[#0E2A1F]/40"
+                        : "bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] hover:border-[#0E2A1F]/40"
                     }`}
                   >
                     <span className="truncate">{person.displayName}</span>
                     {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
           ) : (
             <div className="space-y-2.5">
               {game.slug === "who_said_it" && activeGame.revealedAuthorName && (
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] p-3.5 font-display text-base font-bold">
-                  Written by: {activeGame.revealedAuthorName}
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] p-3.5 space-y-0.5">
+                  <p className="font-display text-base font-bold">
+                    Said by: {activeGame.revealedAuthorName}
+                  </p>
+                  {activeGame.whoSaidItSource && (
+                    <p className="text-[11px] font-medium text-emerald-800">
+                      Source:{" "}
+                      {activeGame.whoSaidItSource === "group_chat"
+                        ? "Flux WhatsApp Group Chat"
+                        : "Secret RSVP Fun Fact"}
+                    </p>
+                  )}
                 </div>
               )}
               {(activeGame.tally ?? []).map((row) => {
@@ -471,7 +702,7 @@ function ActiveGameCard({
                 return (
                   <div
                     key={row.key}
-                    className="relative rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
+                    className="relative rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
                   >
                     <div
                       className="absolute inset-y-0 left-0 bg-emerald-500/15"
@@ -489,70 +720,74 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 1b. Who Dropped This Track? */}
+      {/* 1b. Who Dropped This Track? (with Spotify 30s Embed Preview) */}
       {game.slug === "who_dropped_track" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#0E2A1F] text-white p-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              {activeGame.currentTrack?.artworkUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={activeGame.currentTrack.artworkUrl}
-                  alt={activeGame.currentTrack.title}
-                  className="h-12 w-12 rounded-lg object-cover shrink-0"
-                />
-              ) : (
+          {activeGame.currentTrack?.spotifyTrackId ? (
+            <iframe
+              title={`${activeGame.currentTrack.title} preview`}
+              src={`https://open.spotify.com/embed/track/${activeGame.currentTrack.spotifyTrackId}?utm_source=generator&theme=0`}
+              width="100%"
+              height="80"
+              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+              loading="lazy"
+              className="rounded-xl border border-[#E7E3DA]"
+            />
+          ) : (
+            <div className="rounded-xl bg-[#0E2A1F] text-white p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="h-12 w-12 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
                   <Disc3 className="h-5 w-5 text-emerald-300" />
                 </div>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs text-emerald-300 font-medium">
-                  Mystery Song
-                </p>
-                <p className="font-display text-base font-bold truncate">
-                  {activeGame.currentTrack?.title ??
-                    "Waiting for approved songs..."}
-                </p>
-                {activeGame.currentTrack?.artist && (
-                  <p className="text-xs text-white/75 truncate">
-                    {activeGame.currentTrack.artist}
+                <div className="min-w-0">
+                  <p className="text-xs text-emerald-300 font-medium">
+                    Mystery Song
                   </p>
-                )}
+                  <p className="font-display text-base font-bold truncate">
+                    {activeGame.currentTrack?.title ??
+                      "Waiting for approved songs..."}
+                  </p>
+                  {activeGame.currentTrack?.artist && (
+                    <p className="text-xs text-white/75 truncate">
+                      {activeGame.currentTrack.artist}
+                    </p>
+                  )}
+                </div>
               </div>
+              {activeGame.currentTrack?.spotifyUrl && (
+                <a
+                  href={activeGame.currentTrack.spotifyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 rounded-xl bg-white text-[#0E2A1F] px-3 py-2 text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  Listen
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
             </div>
-            {activeGame.currentTrack?.spotifyUrl && (
-              <a
-                href={activeGame.currentTrack.spotifyUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0 rounded-xl bg-white text-[#0E2A1F] px-3 py-2 text-xs font-semibold inline-flex items-center gap-1"
-              >
-                Listen
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
-          </div>
+          )}
 
           {!activeGame.isRevealed ? (
             <div className="grid grid-cols-2 gap-2">
               {voteCrew.map((person) => {
                 const selected = selectedChoice === person.id;
                 return (
-                  <button
+                  <motion.button
                     key={person.id}
                     type="button"
+                    whileTap={{ scale: 0.96 }}
                     disabled={submitting}
                     onClick={() => void submitChoice(person.id, true)}
                     className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
                       selected
                         ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
-                        : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB] hover:border-[#0E2A1F]/40"
+                        : "bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] hover:border-[#0E2A1F]/40"
                     }`}
                   >
                     <span className="truncate">{person.displayName}</span>
                     {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
@@ -571,7 +806,7 @@ function ActiveGameCard({
                 return (
                   <div
                     key={row.key}
-                    className="relative rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
+                    className="relative rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] overflow-hidden px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
                   >
                     <div
                       className="absolute inset-y-0 left-0 bg-emerald-500/15"
@@ -589,7 +824,7 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 2. Unpopular Opinions / Would You Rather */}
+      {/* 2. Unpopular Opinions & Hot Takes (with voter names + minority/deadlock callout) */}
       {game.slug === "would_you_rather" && activeGame.currentPrompt && (
         <div className="space-y-3">
           <p className="text-sm font-semibold text-[#111827]">
@@ -609,15 +844,16 @@ function ActiveGameCard({
                 : 0;
 
             return (
-              <button
+              <motion.button
                 key={letter}
                 type="button"
+                whileTap={!activeGame.isRevealed ? { scale: 0.98 } : undefined}
                 disabled={submitting || activeGame.isRevealed}
-                onClick={() => void submitChoice(letter)}
+                onClick={() => void submitChoice(letter, true)}
                 className={`relative w-full min-h-13 rounded-xl border text-left overflow-hidden transition ${
                   selected
                     ? "border-[#0E2A1F] bg-white ring-2 ring-[#0E2A1F]"
-                    : "border-[#E5E7EB] bg-[#F4F5F6]"
+                    : "border-[#E7E3DA] bg-[#F7F5F0]"
                 } ${!activeGame.isRevealed ? "cursor-pointer" : ""}`}
               >
                 {activeGame.isRevealed && (
@@ -628,75 +864,134 @@ function ActiveGameCard({
                     className="absolute inset-y-0 left-0 bg-emerald-500/15"
                   />
                 )}
-                <div className="relative z-10 p-3.5 flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-[#111827]">
-                    <span className="font-mono text-xs mr-2 font-bold text-[#0E2A1F]">
-                      {letter}.
+                <div className="relative z-10 p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-[#111827]">
+                      <span className="font-mono text-xs mr-2 font-bold text-[#0E2A1F]">
+                        {letter}.
+                      </span>
+                      {label}
                     </span>
-                    {label}
-                  </span>
-                  {activeGame.isRevealed && row && (
-                    <span className="font-mono text-xs font-bold shrink-0 text-[#0E2A1F]">
-                      {pct}% ({row.count})
-                    </span>
-                  )}
+                    {activeGame.isRevealed && row && (
+                      <span className="font-mono text-xs font-bold shrink-0 text-[#0E2A1F]">
+                        {pct}% ({row.count})
+                      </span>
+                    )}
+                  </div>
+                  {activeGame.isRevealed &&
+                    row?.voterNames &&
+                    row.voterNames.length > 0 && (
+                      <p className="text-[11px] font-medium text-[#4B5563]">
+                        {row.voterNames.join(", ")}
+                      </p>
+                    )}
                 </div>
-              </button>
+              </motion.button>
             );
           })}
+
+          {activeGame.isRevealed && wyrCallout && (
+            <div className="rounded-xl bg-[#FBF7EE] border border-amber-300/80 px-3.5 py-2.5 text-xs font-semibold text-amber-900 text-center">
+              {wyrCallout}
+            </div>
+          )}
         </div>
       )}
 
-      {/* 3. Two Truths & a Lie */}
+      {/* 3. Two Truths & a Lie (Zero-Host Speaker Secret Lie View) */}
       {game.slug === "two_truths" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#0E2A1F] text-white p-4 flex items-center justify-between">
+          <div
+            className={`rounded-xl p-4 flex items-center justify-between ${
+              activeGame.isSpotlightMe
+                ? "bg-[#FBF7EE] border-2 border-amber-400 text-[#111827]"
+                : "bg-[#0E2A1F] text-white"
+            }`}
+          >
             <div>
-              <p className="text-xs font-medium text-emerald-300">
-                On the Hot Seat
+              <p
+                className={`text-xs font-semibold ${
+                  activeGame.isSpotlightMe
+                    ? "text-amber-800"
+                    : "text-emerald-300"
+                }`}
+              >
+                {activeGame.isSpotlightMe
+                  ? "YOU'RE ON THE HOT SEAT!"
+                  : "On the Hot Seat"}
               </p>
               <p className="font-display text-lg font-bold">
-                {activeGame.spotlightGuestName ?? "Host picking..."}
+                {activeGame.spotlightGuestName ?? "Picking next speaker..."}
               </p>
+              {activeGame.isSpotlightMe && !activeGame.isRevealed && (
+                <p className="text-xs text-[#4B5563] mt-1">
+                  Tell your 3 stories out loud, then secretly lock your LIE
+                  below:
+                </p>
+              )}
             </div>
-            <Zap className="h-5 w-5 text-emerald-300" />
+            <Zap
+              className={`h-5 w-5 shrink-0 ${
+                activeGame.isSpotlightMe ? "text-amber-600" : "text-emerald-300"
+              }`}
+            />
           </div>
 
           {!activeGame.isRevealed ? (
-            <div className="grid grid-cols-3 gap-2">
-              {["1", "2", "3"].map((num) => {
-                const selected = activeGame.myChoice === num;
-                return (
-                  <button
-                    key={num}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void submitChoice(num)}
-                    className={`h-12 rounded-xl border font-semibold text-sm cursor-pointer transition ${
-                      selected
-                        ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
-                        : "bg-[#F4F5F6] text-[#111827] border-[#E5E7EB]"
-                    }`}
-                  >
-                    Lie #{num}
-                  </button>
-                );
-              })}
+            <div className="space-y-2">
+              {!activeGame.isSpotlightMe && (
+                <p className="text-[11px] font-medium text-[#6B7280]">
+                  {activeGame.speakerLieLocked
+                    ? "Speaker locked their lie — vote which one is cap!"
+                    : "Waiting for speaker to lock their secret lie (you can vote anytime)..."}
+                </p>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                {["1", "2", "3"].map((num) => {
+                  const selected = selectedChoice === num;
+                  return (
+                    <motion.button
+                      key={num}
+                      type="button"
+                      whileTap={{ scale: 0.95 }}
+                      disabled={submitting}
+                      onClick={() => void submitChoice(num, true)}
+                      className={`h-12 rounded-xl border font-semibold text-sm cursor-pointer transition ${
+                        selected
+                          ? activeGame.isSpotlightMe
+                            ? "bg-amber-600 text-white border-amber-600"
+                            : "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                          : "bg-[#F7F5F0] text-[#111827] border-[#E7E3DA]"
+                      }`}
+                    >
+                      {activeGame.isSpotlightMe
+                        ? `My Lie: #${num}`
+                        : `Lie #${num}`}
+                    </motion.button>
+                  );
+                })}
+              </div>
+              {activeGame.isSpotlightMe && activeGame.speakerLieLocked && (
+                <p className="text-xs font-semibold text-emerald-700 text-center">
+                  Secret lie locked ✓ — wait for the crew to vote!
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-2">
               {activeGame.revealedCorrectChoice && (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-[#0E2A1F] p-3 font-semibold text-sm">
                   The lie was Statement #{activeGame.revealedCorrectChoice}.
-                  {activeGame.myChoice === activeGame.revealedCorrectChoice
-                    ? " You got it (+10 pts)."
+                  {!activeGame.isSpotlightMe &&
+                  activeGame.myChoice === activeGame.revealedCorrectChoice
+                    ? " You got it (+10 pts)!"
                     : ""}
                 </div>
               )}
               {(activeGame.tally ?? []).map((row) => (
                 <div
                   key={row.key}
-                  className="rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
+                  className="rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold"
                 >
                   <span>{row.label}</span>
                   <span className="font-mono text-[#4B5563]">
@@ -709,116 +1004,472 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 4. Mafia Private Role Card */}
+      {/* 4. Zero-Host App-Moderated Mafia */}
       {game.slug === "mafia" && (
-        <div
-          className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none touch-none"
-          onPointerDown={() => setHolding(true)}
-          onPointerUp={() => setHolding(false)}
-          onPointerLeave={() => setHolding(false)}
-          onPointerCancel={() => setHolding(false)}
-        >
-          <div className="flex items-center justify-between text-xs text-white/75">
-            <span className="flex items-center gap-1.5 font-medium text-emerald-300">
-              <Lock className="h-3.5 w-3.5" />
-              Private Role
-            </span>
-            <button
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onPointerUp={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                setPinned((v) => !v);
-                setHolding(false);
-              }}
-              className="underline font-semibold text-white cursor-pointer"
-            >
-              {showPrivateCard ? "Hide" : "Peek"}
-            </button>
-          </div>
-          {activeGame.mySecretRole ? (
-            showPrivateCard ? (
-              <div className="rounded-xl bg-white text-[#0E2A1F] p-3.5 space-y-1">
-                <p className="font-display text-xl font-bold">
-                  {activeGame.mySecretRole}
-                </p>
-                <p className="text-xs text-[#4B5563]">
-                  {MAFIA_POWER[activeGame.mySecretRole]}
-                </p>
-              </div>
+        <div className="space-y-3">
+          {/* Private Role Card */}
+          <div
+            className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none touch-none"
+            onPointerDown={() => setHolding(true)}
+            onPointerUp={() => setHolding(false)}
+            onPointerLeave={() => setHolding(false)}
+            onPointerCancel={() => setHolding(false)}
+          >
+            <div className="flex items-center justify-between text-xs text-white/75">
+              <span className="flex items-center gap-1.5 font-medium text-emerald-300">
+                <Lock className="h-3.5 w-3.5" />
+                Private Role
+              </span>
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPinned((v) => !v);
+                  setHolding(false);
+                }}
+                className="underline font-semibold text-white cursor-pointer"
+              >
+                {showPrivateCard ? "Hide" : "Peek"}
+              </button>
+            </div>
+            {activeGame.mySecretRole ? (
+              showPrivateCard ? (
+                <div className="rounded-xl bg-white text-[#0E2A1F] p-3.5 space-y-1">
+                  <p className="font-display text-xl font-bold">
+                    {activeGame.mySecretRole}
+                  </p>
+                  <p className="text-xs text-[#4B5563]">
+                    {MAFIA_POWER[activeGame.mySecretRole]}
+                  </p>
+                  {activeGame.mafiaState?.myMafiaPartnerNames &&
+                    activeGame.mafiaState.myMafiaPartnerNames.length > 0 && (
+                      <p className="text-xs font-semibold text-red-700 pt-1">
+                        Your Mafia partner:{" "}
+                        {activeGame.mafiaState.myMafiaPartnerNames.join(", ")}
+                      </p>
+                    )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-white/25 p-4 text-center space-y-1">
+                  <Eye className="h-5 w-5 mx-auto text-emerald-300" />
+                  <p className="text-xs font-semibold">
+                    Press &amp; hold to peek your role
+                  </p>
+                </div>
+              )
             ) : (
-              <div className="rounded-xl border border-dashed border-white/25 p-4 text-center space-y-1">
-                <Eye className="h-5 w-5 mx-auto text-emerald-300" />
-                <p className="text-xs font-semibold">
-                  Press &amp; hold to peek your role
-                </p>
-              </div>
-            )
-          ) : (
-            <p className="text-xs text-white/75">
-              Check in at the park so the host can deal you a role.
-            </p>
+              <p className="text-xs text-white/75">
+                Check in at the park to get dealt a role.
+              </p>
+            )}
+          </div>
+
+          {activeGame.mafiaState && (
+            <div className="space-y-3">
+              {/* Detective Private Clues */}
+              {activeGame.mafiaState.myDetectiveClues.length > 0 && (
+                <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 space-y-1">
+                  <p className="text-[11px] font-bold text-indigo-800 uppercase tracking-wide">
+                    Detective Case File (Private)
+                  </p>
+                  {activeGame.mafiaState.myDetectiveClues.map((clue, i) => (
+                    <p key={i} className="text-xs text-[#111827]">
+                      Night {clue.dayNumber}:{" "}
+                      <strong>{clue.targetName}</strong> is{" "}
+                      <span
+                        className={
+                          clue.isMafia
+                            ? "font-bold text-red-600"
+                            : "font-bold text-emerald-700"
+                        }
+                      >
+                        {clue.isMafia ? "MAFIA" : "Innocent"}
+                      </span>
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {/* Phase Body */}
+              {activeGame.mafiaState.phase === "peek" && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  disabled={
+                    submitting || activeGame.mafiaState.myActionSubmitted
+                  }
+                  onClick={() => void submitChoice("mafia:ready", true)}
+                  className={`w-full h-11 rounded-xl text-xs font-bold cursor-pointer ${
+                    activeGame.mafiaState.myActionSubmitted
+                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      : "bg-[#0E2A1F] text-white"
+                  }`}
+                >
+                  {activeGame.mafiaState.myActionSubmitted
+                    ? "Ready ✓ — Waiting for everyone..."
+                    : "I've Seen My Role — Start Night 1"}
+                </motion.button>
+              )}
+
+              {activeGame.mafiaState.phase === "night" && (
+                <div className="space-y-2">
+                  <div className="rounded-xl bg-[#111827] text-white p-3 text-xs space-y-0.5">
+                    <p className="font-bold text-emerald-300">
+                      Night {activeGame.mafiaState.dayNumber} · Silent Action
+                    </p>
+                    <p className="text-white/80">
+                      {!activeGame.mafiaState.isAlive
+                        ? "You were eliminated — stay quiet and watch!"
+                        : activeGame.mySecretRole === "Mafia"
+                        ? "Tap 1 player to eliminate tonight."
+                        : activeGame.mySecretRole === "Doctor"
+                        ? "Tap 1 player to save tonight."
+                        : activeGame.mySecretRole === "Detective"
+                        ? "Tap 1 player to investigate tonight."
+                        : "Tap who you suspect (decoy vote so nobody spots roles!)."}
+                    </p>
+                  </div>
+                  {activeGame.mafiaState.isAlive &&
+                    (activeGame.mafiaState.myActionSubmitted ? (
+                      <p className="text-xs font-semibold text-emerald-700 text-center py-2">
+                        Action locked ✓ — keep a poker face!
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {data.attendees
+                          .filter((p) =>
+                            activeGame.mafiaState?.aliveGuestIds.includes(p.id)
+                          )
+                          .map((person) => (
+                            <motion.button
+                              key={person.id}
+                              type="button"
+                              whileTap={{ scale: 0.96 }}
+                              disabled={submitting}
+                              onClick={() =>
+                                void submitChoice(
+                                  `mafia:target:${person.id}`,
+                                  true
+                                )
+                              }
+                              className="min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] hover:border-[#0E2A1F]/40 text-left truncate cursor-pointer"
+                            >
+                              {person.displayName}
+                            </motion.button>
+                          ))}
+                      </div>
+                    ))}
+                </div>
+              )}
+
+              {activeGame.mafiaState.phase === "day_vote" && (
+                <div className="space-y-2.5">
+                  <div className="rounded-xl bg-[#FBF7EE] border border-amber-300 p-3.5 space-y-1">
+                    <p className="text-xs font-bold text-amber-800">
+                      Day {activeGame.mafiaState.dayNumber} · Dawn Report
+                    </p>
+                    <p className="text-sm font-semibold text-[#111827]">
+                      {activeGame.mafiaState.lastDawnSummary ||
+                        "Argue in real life, then vote someone out!"}
+                    </p>
+                  </div>
+                  {activeGame.mafiaState.isAlive &&
+                    (activeGame.mafiaState.myActionSubmitted ? (
+                      <p className="text-xs font-semibold text-emerald-700 text-center py-2">
+                        Day vote locked ✓ — waiting for the rest...
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {data.attendees
+                          .filter((p) =>
+                            activeGame.mafiaState?.aliveGuestIds.includes(p.id)
+                          )
+                          .map((person) => (
+                            <motion.button
+                              key={person.id}
+                              type="button"
+                              whileTap={{ scale: 0.96 }}
+                              disabled={submitting}
+                              onClick={() =>
+                                void submitChoice(
+                                  `mafia:target:${person.id}`,
+                                  true
+                                )
+                              }
+                              className="min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] hover:border-red-400 text-left truncate cursor-pointer"
+                            >
+                              Vote {person.displayName}
+                            </motion.button>
+                          ))}
+                      </div>
+                    ))}
+                </div>
+              )}
+
+              {activeGame.mafiaState.phase === "game_over" && (
+                <div className="rounded-2xl bg-[#0E2A1F] text-white p-5 text-center space-y-2">
+                  <Trophy className="h-7 w-7 text-amber-400 mx-auto" />
+                  <p className="font-display text-xl font-bold">
+                    {activeGame.mafiaState.winner === "town"
+                      ? "TOWN WINS!"
+                      : "MAFIA WINS!"}
+                  </p>
+                  <p className="text-xs text-white/80">
+                    {activeGame.mafiaState.lastDawnSummary}
+                  </p>
+                  <p className="text-[11px] text-emerald-300 font-medium">
+                    Points automatically awarded (+25 survivors / +20 team /
+                    bonuses)!
+                  </p>
+                </div>
+              )}
+
+              {activeGame.mafiaState.eliminated.length > 0 && (
+                <div className="rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] p-3 space-y-1">
+                  <p className="text-[11px] font-semibold text-[#6B7280] flex items-center gap-1">
+                    <Skull className="h-3.5 w-3.5" /> Eliminated
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeGame.mafiaState.eliminated.map((e) => (
+                      <span
+                        key={e.guestId}
+                        className="rounded-full bg-white border border-[#E7E3DA] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563]"
+                      >
+                        {e.displayName} ({e.role})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
 
-      {/* 5. Offline Games */}
-      {game.engineType === "offline" && (
+      {/* 5. Zero-Host Charades */}
+      {isCharadesZeroHost && activeGame.charadesState && (
         <div className="space-y-3">
-          {game.slug === "photo_scavenger" ? (
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-[#4B5563]">
-                Team Photo List
+          {activeGame.charadesState.status === "picking_actor" && (
+            <div className="rounded-2xl bg-[#FBF7EE] border border-amber-200 p-4 text-center space-y-3">
+              <p className="text-xs font-semibold text-amber-800">
+                Up Next: {activeGame.charadesState.activeTeamName}
               </p>
-              <div className="rounded-xl bg-[#F4F5F6] border border-[#E5E7EB] divide-y divide-[#E5E7EB]">
-                {game.prompts.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="px-3.5 py-2.5 text-xs font-medium text-[#111827] flex items-start gap-2.5"
-                  >
-                    <span className="font-mono text-[#6B7280] shrink-0">
-                      {String(idx + 1).padStart(2, "0")}
-                    </span>
-                    <span>{p.text}</span>
-                  </div>
-                ))}
-              </div>
-              {data.event.sharedAlbumUrl && (
-                <a
-                  href={data.event.sharedAlbumUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white font-semibold text-xs px-4 inline-flex items-center justify-center gap-2"
+              <p className="text-sm font-medium text-[#111827]">
+                {activeGame.charadesState.isMyTeamActive
+                  ? "Pick your actor and tap below — only their phone shows the prompt!"
+                  : `Waiting for ${activeGame.charadesState.activeTeamName} to step up...`}
+              </p>
+              {(activeGame.charadesState.isMyTeamActive ||
+                data.revealedTeams.length === 0) && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  disabled={submitting}
+                  onClick={() => void submitChoice("charades:claim", true)}
+                  className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-bold cursor-pointer"
                 >
-                  <Camera className="h-4 w-4" />
-                  Upload to Shared Album
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
+                  Step Up as Actor (60s)
+                </motion.button>
               )}
             </div>
-          ) : (
-            activeGame.currentPrompt && (
-              <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1">
-                <p className="text-xs font-medium text-emerald-300">
-                  Current Prompt
+          )}
+
+          {activeGame.charadesState.status === "acting" && (
+            <div className="space-y-3">
+              {activeGame.charadesState.isActorMe ? (
+                <div className="rounded-2xl bg-[#0E2A1F] text-white p-5 space-y-3 text-center">
+                  <p className="text-xs font-semibold text-emerald-300">
+                    ACT THIS OUT (NO WORDS!)
+                  </p>
+                  <p className="font-display text-2xl font-extrabold leading-snug">
+                    {activeGame.charadesState.secretPrompt ?? "Act it out!"}
+                  </p>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    disabled={submitting}
+                    onClick={() => void submitChoice("charades:skip", true)}
+                    className="h-10 px-5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Skip Prompt
+                  </motion.button>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-[#F7F5F0] border border-[#E7E3DA] p-5 text-center space-y-3">
+                  <p className="text-xs font-semibold text-[#6B7280]">
+                    {activeGame.charadesState.activeTeamName} is acting
+                  </p>
+                  <p className="font-display text-lg font-bold text-[#111827]">
+                    {activeGame.charadesState.actorName ?? "Actor"} is on stage!
+                  </p>
+                  {activeGame.charadesState.isOpposingTeam ? (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        disabled={submitting}
+                        onClick={() =>
+                          void submitChoice("charades:got_it", true)
+                        }
+                        className="h-11 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                      >
+                        They Got It! (+10)
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        disabled={submitting}
+                        onClick={() =>
+                          void submitChoice("charades:timeout", true)
+                        }
+                        className="h-11 rounded-xl bg-white border border-[#E7E3DA] text-[#4B5563] text-xs font-semibold cursor-pointer"
+                      >
+                        Time&apos;s Up
+                      </motion.button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-emerald-700 font-semibold">
+                      Shout your guesses! Opposing team confirms +10 pts.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeGame.charadesState.status === "turn_result" && (
+            <div className="rounded-2xl bg-white border border-emerald-200 p-4 text-center space-y-2.5">
+              <p className="font-display text-lg font-bold text-[#0E2A1F]">
+                {activeGame.charadesState.lastOutcome === "guessed"
+                  ? `${activeGame.charadesState.lastTeamName} nailed it! (+10 pts)`
+                  : "Time's up!"}
+              </p>
+              {activeGame.charadesState.lastPromptText && (
+                <p className="text-xs text-[#4B5563]">
+                  Prompt: <strong>{activeGame.charadesState.lastPromptText}</strong>
                 </p>
-                <p className="font-display text-lg font-bold leading-snug">
-                  {activeGame.currentPrompt.text}
-                </p>
-              </div>
-            )
+              )}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                disabled={submitting}
+                onClick={() => void submitChoice("charades:next_turn", true)}
+                className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-bold cursor-pointer"
+              >
+                Next Team&apos;s Turn →
+              </motion.button>
+            </div>
           )}
         </div>
       )}
-      {/* Auto-Pilot Countdown Pill (non-clickable so nobody skips laughs early) */}
+
+      {/* 6. Zero-Host Trivia (A/B/C/D Permanent Team Mode) */}
+      {game.slug === "lagos_trivia" && activeGame.currentPrompt && (
+        <div className="space-y-3">
+          <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1">
+            <p className="text-xs font-medium text-emerald-300">
+              Question {activeGame.promptIndex + 1} of{" "}
+              {Math.max(1, activeGame.totalPrompts)}
+            </p>
+            <p className="font-display text-base font-bold leading-snug">
+              {activeGame.currentPrompt.text}
+            </p>
+          </div>
+
+          {activeGame.triviaState &&
+            activeGame.triviaState.teamAnswers.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {activeGame.triviaState.teamAnswers.map((ta) => (
+                  <span
+                    key={ta.teamId}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5 border ${
+                      ta.locked
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        : "bg-[#F7F5F0] text-[#6B7280] border-[#E7E3DA]"
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: ta.color }}
+                    />
+                    {ta.teamName}:{" "}
+                    {ta.locked
+                      ? activeGame.isRevealed && ta.choice
+                        ? `Locked ${ta.choice}`
+                        : "Locked ✓"
+                      : "Thinking..."}
+                  </span>
+                ))}
+              </div>
+            )}
+
+          <div className="space-y-2">
+            {(["A", "B", "C", "D"] as const).map((letter) => {
+              const label =
+                letter === "A"
+                  ? activeGame.currentPrompt?.optionA
+                  : letter === "B"
+                  ? activeGame.currentPrompt?.optionB
+                  : letter === "C"
+                  ? activeGame.currentPrompt?.optionC
+                  : activeGame.currentPrompt?.optionD;
+              if (!label) return null;
+              const isCorrect =
+                activeGame.isRevealed &&
+                activeGame.revealedCorrectChoice === letter;
+              const isMyTeamPick =
+                activeGame.triviaState?.myTeamChoice === letter ||
+                selectedChoice === letter;
+              const lockedOut =
+                Boolean(activeGame.triviaState?.myTeamChoice) ||
+                activeGame.isRevealed;
+
+              return (
+                <motion.button
+                  key={letter}
+                  type="button"
+                  whileTap={!lockedOut ? { scale: 0.98 } : undefined}
+                  disabled={submitting || lockedOut}
+                  onClick={() => void submitChoice(letter, true)}
+                  className={`w-full min-h-12 rounded-xl border px-3.5 py-2.5 text-left flex items-center justify-between gap-2 text-xs font-semibold transition ${
+                    isCorrect
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : isMyTeamPick
+                      ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
+                      : "bg-[#F7F5F0] text-[#111827] border-[#E7E3DA]"
+                  } ${!lockedOut ? "cursor-pointer" : ""}`}
+                >
+                  <span>
+                    <span className="font-mono mr-2 opacity-80">{letter}.</span>
+                    {label}
+                  </span>
+                  {isCorrect && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 7. Real Talk Pair Swap (Cruise-Style Swipeable Deck) */}
+      {game.slug === "real_talk_swap" && (
+        <CruiseDeckCard
+          prompts={game.prompts}
+          myGroupNames={myPairNames}
+        />
+      )}
+
+      {/* Auto-Pilot Countdown Pill */}
       {isVotingGame &&
+        !isImpostorLastShot &&
         activeGame.isRevealed &&
         activeGame.autoPilot &&
         activeGame.autoAdvanceAt &&
         remainingMs !== null && (
           <div className="pt-1 flex justify-center">
-            <span className="inline-flex items-center gap-2 rounded-full bg-[#F4F5F6] border border-[#E5E7EB] px-4 py-2 text-xs font-medium text-[#4B5563] tabular-nums">
+            <span className="inline-flex items-center gap-2 rounded-full bg-[#F7F5F0] border border-[#E7E3DA] px-4 py-2 text-xs font-medium text-[#4B5563] tabular-nums">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               Next round in {Math.max(1, Math.ceil(remainingMs / 1000))}s...
             </span>
@@ -837,12 +1488,43 @@ export function GamesTab({
   onToggleMission: () => Promise<void>;
   onRefresh: () => Promise<void>;
 }) {
+  const [launchingId, setLaunchingId] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useState("");
+  const canGuestLaunch =
+    data.event.activeStageKey !== "before_arrival" && !data.activeGame;
+
+  async function launchGame(gameId: string) {
+    setLaunchingId(gameId);
+    setLaunchError("");
+    try {
+      const res = await fetch("/api/games/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gameId }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setLaunchError(json.error ?? "Could not start game.");
+        return;
+      }
+      await onRefresh();
+    } finally {
+      setLaunchingId(null);
+    }
+  }
+
   return (
     <div className="space-y-4">
       {!data.activeGame && data.event.activeStageKey === "before_arrival" && (
-        <p className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-3 text-xs font-medium leading-relaxed text-[#0E2A1F]">
-          Games unlock live on Dec 23 when the host starts each round — here’s a
-          sneak peek.
+        <p className="rounded-xl bg-[#FBF7EE] border border-amber-200 px-3.5 py-3 text-xs font-medium leading-relaxed text-[#0E2A1F]">
+          Zero-host games unlock live on Dec 23 — here’s your final 10-game
+          lineup sneak peek.
+        </p>
+      )}
+
+      {launchError && (
+        <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-700">
+          {launchError}
         </p>
       )}
 
@@ -867,18 +1549,23 @@ export function GamesTab({
       />
 
       {/* Games Lineup */}
-      <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-[#F3F4F6] flex items-center justify-between">
+      <div className="rounded-2xl bg-white border border-[#E7E3DA] overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-[#F3F0EA] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Gamepad2 className="h-4 w-4 text-[#0E2A1F]" />
             <span className="text-xs font-semibold text-[#111827]">
               Picnic Games ({data.gamesLibrary.length})
             </span>
           </div>
+          {canGuestLaunch && (
+            <span className="text-[11px] font-medium text-emerald-700">
+              Tap Play to start
+            </span>
+          )}
         </div>
-        <div className="divide-y divide-[#F3F4F6]">
+        <div className="divide-y divide-[#F3F0EA]">
           {data.gamesLibrary.map((g, idx) => (
-            <div key={g.id} className="px-4 py-3 space-y-1">
+            <div key={g.id} className="px-4 py-3 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-semibold text-sm text-[#111827]">
                   <span className="font-mono text-xs text-[#9CA3AF] mr-2">
@@ -886,9 +1573,22 @@ export function GamesTab({
                   </span>
                   {g.name}
                 </p>
-                <span className="shrink-0 rounded-full bg-[#F4F5F6] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563] capitalize">
-                  {g.format}
-                </span>
+                {canGuestLaunch ? (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.94 }}
+                    disabled={launchingId === g.id}
+                    onClick={() => void launchGame(g.id)}
+                    className="shrink-0 rounded-lg bg-[#0E2A1F] text-white px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Play className="h-3 w-3" />
+                    {launchingId === g.id ? "..." : "Play"}
+                  </motion.button>
+                ) : (
+                  <span className="shrink-0 rounded-full bg-[#F7F5F0] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563] capitalize">
+                    {g.format}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-[#6B7280] leading-relaxed">
                 {g.description}

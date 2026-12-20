@@ -2,6 +2,7 @@ import { hashPin } from "../auth/crypto";
 import { normalizeGuestName, normalizeSongKey } from "../randomiser";
 import {
   CURATED_GAMES_LIBRARY,
+  CURATED_SECRET_MISSIONS,
   DEFAULT_AWARDS_LIBRARY,
 } from "./games-library";
 import type {
@@ -352,20 +353,7 @@ export function createDemoSeedState(): DemoState {
     },
   ];
 
-  const missionsText = [
-    "Get someone you rarely talk to at work to tell you their most chaotic Lagos traffic story—without mentioning you have a mission.",
-    "Subtly convince two people to switch spots on the picnic mat before the Food stage ends.",
-    "Start a completely serious debate about Jollof vs Fried Rice and get at least 3 people passionately invested.",
-    "Compliment 3 different people's outfits using a totally made-up fashion word with a straight face.",
-    "Quietly find out everyone's guilty-pleasure throwback song and sneak one into conversation.",
-    "Get two people to take a candid selfie together while pretending you are the official photographer.",
-    "Convince someone that you know a secret shortcut out of Ikeja without using Google Maps.",
-    "Ask 3 people what their December 2026 plot twist was before the Games stage begins.",
-    "Lead a dramatic slow clap for whoever brings out the food first.",
-    "Get someone to reveal their most controversial Nigerian snack opinion.",
-    "Find the person wearing the closest color to yours and invent a duo handshake.",
-    "Protect your drink and never say the word 'picnic' for 20 minutes straight.",
-  ];
+  const missionsText = CURATED_SECRET_MISSIONS;
 
   const nicknamesText = [
     "Touch Grass Ambassador",

@@ -41,6 +41,7 @@ import { PeopleTab } from "@/components/guest/PeopleTab";
 import { GamesTab } from "@/components/guest/GamesTab";
 import { LivePollCard } from "@/components/guest/LivePollCard";
 import { LeaderboardAwardsSection } from "@/components/guest/LeaderboardAwardsSection";
+import { MiniConfettiBurst } from "@/components/guest/MiniConfettiBurst";
 import { TimeCapsuleRecap } from "@/components/guest/TimeCapsuleRecap";
 
 type NavTab = "home" | "games" | "people" | "playlist" | "more";
@@ -50,6 +51,14 @@ function getFirstName(fullName: string): string {
   const clean = fullName.trim();
   if (!clean) return "Friend";
   return clean.split(/\s+/)[0];
+}
+
+function getWarmGreeting(): string {
+  if (typeof window === "undefined") return "Hey";
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
 }
 
 function getInitials(fullName: string): string {
@@ -265,20 +274,25 @@ export function GuestDashboard({
     : formatRsvpLabel(data.self.rsvpStatus);
 
   return (
-    <div className="min-h-[100dvh] bg-[#F4F5F6] text-[#111827]">
+    <div className="min-h-[100dvh] bg-[#F7F5F0] text-[#111827]">
       <ScreenDownOverlay
         active={data.event.screenDownActive}
         title={data.event.screenDownTitle}
         instructions={data.event.screenDownInstructions}
       />
 
-      {/* Minimal OPay-Style Top Header — NO LIVE/SYNCING button */}
-      <header className="sticky top-0 z-30 bg-[#F4F5F6]/95 backdrop-blur-sm">
+      {/* Warm Homely Top Header */}
+      <header className="sticky top-0 z-30 bg-[#F7F5F0]/95 backdrop-blur-sm">
         <div className="mx-auto max-w-[430px] px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="font-display text-lg font-bold tracking-tight text-[#111827] truncate">
-              Hi, {firstName}
+              {getWarmGreeting()}, {firstName}
             </h1>
+            <p className="text-[11px] font-medium text-[#6B7280] truncate">
+              {data.event.activeStageKey === "before_arrival"
+                ? "Dec 23 picnic prep · Flux Babies"
+                : "Live at Ndubuisi Kanu Park"}
+            </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -904,6 +918,7 @@ export function GuestDashboard({
 
                   {activeModal === "rsvp" && (
                     <form onSubmit={handleSaveRsvp} className="space-y-4">
+                      {rsvpSaved && <MiniConfettiBurst triggerKey="rsvp-saved" />}
                       <div className="space-y-1.5">
                         <p className="text-xs font-medium text-[#4B5563]">
                           Are you coming on Dec 23?
@@ -1134,19 +1149,20 @@ export function GuestDashboard({
           document.body
         )}
 
-      {/* Clean White Native Bottom Tab Bar */}
+      {/* Clean Warm Bottom Tab Bar */}
       <nav
         aria-label="Guest Navigation"
-        className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E5E7EB] pb-[env(safe-area-inset-bottom)]"
+        className="fixed bottom-0 inset-x-0 z-40 bg-[#FFFEFA]/95 backdrop-blur-sm border-t border-[#E7E3DA] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="mx-auto max-w-[430px] grid grid-cols-5 px-2 py-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
             return (
-              <button
+              <motion.button
                 key={item.key}
                 type="button"
+                whileTap={{ scale: 0.92 }}
                 onClick={() => setTab(item.key)}
                 className={`relative min-h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition cursor-pointer ${
                   active
@@ -1157,13 +1173,13 @@ export function GuestDashboard({
                 {active && (
                   <motion.span
                     layoutId="guest-nav-indicator"
-                    transition={{ type: "spring", stiffness: 450, damping: 34 }}
-                    className="absolute top-0 h-0.5 w-7 rounded-full bg-[#0E2A1F]"
+                    transition={{ type: "spring", stiffness: 420, damping: 30 }}
+                    className="absolute inset-x-1.5 inset-y-0.5 rounded-xl bg-emerald-50/90 border border-emerald-200/60 -z-10"
                   />
                 )}
                 <Icon className="h-[18px] w-[18px]" />
                 <span>{item.label}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>

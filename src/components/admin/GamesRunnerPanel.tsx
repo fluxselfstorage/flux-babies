@@ -432,10 +432,34 @@ export function GamesRunnerPanel({
                     </div>
                   )}
 
-                {activeGame.slug === "lagos_trivia" && currentPrompt?.answer && (
-                  <p className="text-xs font-medium text-[#0E2A1F]">
-                    Answer: <strong>{currentPrompt.answer}</strong>
-                  </p>
+                {activeGame.slug === "lagos_trivia" && currentPrompt && (
+                  <div className="space-y-1 pt-1">
+                    {(["A", "B", "C", "D"] as const).map((letter) => {
+                      const opt =
+                        letter === "A"
+                          ? currentPrompt.optionA
+                          : letter === "B"
+                          ? currentPrompt.optionB
+                          : letter === "C"
+                          ? currentPrompt.optionC
+                          : currentPrompt.optionD;
+                      if (!opt) return null;
+                      return (
+                        <p key={letter} className="text-xs text-neutral-700">
+                          <span className="font-mono font-bold mr-1.5">
+                            {letter}.
+                          </span>
+                          {opt}
+                        </p>
+                      );
+                    })}
+                    {activeSession.roundState.isRevealed &&
+                      currentPrompt.answer && (
+                        <p className="text-xs font-medium text-[#0E2A1F] pt-1">
+                          Answer: <strong>{currentPrompt.answer}</strong>
+                        </p>
+                      )}
+                  </div>
                 )}
               </div>
             )}

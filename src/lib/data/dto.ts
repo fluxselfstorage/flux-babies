@@ -444,6 +444,8 @@ function toGamePublicDTO(
             text: p.text,
             optionA: p.optionA,
             optionB: p.optionB,
+            optionC: p.optionC,
+            optionD: p.optionD,
             tag: p.tag,
           }));
 
@@ -471,9 +473,16 @@ export function sanitizeActiveGameDTO(params: {
   includeSpicyPrompts: boolean;
   guestsById: Map<string, GuestRecord>;
   currentGuestId: string;
+  teams?: TeamWithMembersDTO[];
 }): ActiveGamePublicDTO | null {
-  const { session, game, includeSpicyPrompts, guestsById, currentGuestId } =
-    params;
+  const {
+    session,
+    game,
+    includeSpicyPrompts,
+    guestsById,
+    currentGuestId,
+    teams = [],
+  } = params;
   if (!session || !game || session.status !== "active") return null;
 
   const publicGame = toGamePublicDTO(game, includeSpicyPrompts);
@@ -520,16 +529,32 @@ export function sanitizeActiveGameDTO(params: {
     };
   }
 
+  const charadesStateRaw = rs.charades;
+  const revealedTeams = [...teams].sort((a, b) => a.sortOrder - b.sortOrder);
+  if (game.slug === "charades" && charadesStateRaw) {
+    // NEVER leak the secret Charades prompt to non-actors during acting!
+    currentPrompt = null;
+  }
+
   const responses = rs.responses ?? {};
   const isRevealed = Boolean(rs.isRevealed);
   const myChoice = responses[currentGuestId] ?? null;
   const totalResponses = Object.keys(responses).length;
 
+  const firstNameOf = (id: string) => {
+    const full = guestsById.get(id)?.displayName?.trim() ?? id;
+    return full.split(/\s+/)[0] || full;
+  };
+
   let tally: ActiveGamePublicDTO["tally"];
   if (isRevealed) {
     const counts = new Map<string, number>();
-    for (const val of Object.values(responses)) {
+    const votersByChoice = new Map<string, string[]>();
+    for (const [guestId, val] of Object.entries(responses)) {
       counts.set(val, (counts.get(val) ?? 0) + 1);
+      const list = votersByChoice.get(val) ?? [];
+      list.push(firstNameOf(guestId));
+      votersByChoice.set(val, list);
     }
     if (game.slug === "would_you_rather" && currentPrompt) {
       tally = [
@@ -537,11 +562,13 @@ export function sanitizeActiveGameDTO(params: {
           key: "A",
           label: currentPrompt.optionA ?? "Option A",
           count: counts.get("A") ?? 0,
+          voterNames: votersByChoice.get("A") ?? [],
         },
         {
           key: "B",
           label: currentPrompt.optionB ?? "Option B",
           count: counts.get("B") ?? 0,
+          voterNames: votersByChoice.get("B") ?? [],
         },
       ];
     } else if (game.slug === "two_truths") {
@@ -549,6 +576,19 @@ export function sanitizeActiveGameDTO(params: {
         key: n,
         label: `Statement #${n}`,
         count: counts.get(n) ?? 0,
+      }));
+    } else if (game.slug === "lagos_trivia" && currentPrompt) {
+      tally = (["A", "B", "C", "D"] as const).map((letter) => ({
+        key: letter,
+        label:
+          (letter === "A"
+            ? currentPrompt?.optionA
+            : letter === "B"
+            ? currentPrompt?.optionB
+            : letter === "C"
+            ? currentPrompt?.optionC
+            : currentPrompt?.optionD) ?? `Option ${letter}`,
+        count: counts.get(letter) ?? 0,
       }));
     } else {
       tally = [...counts.entries()]
@@ -584,17 +624,46 @@ export function sanitizeActiveGameDTO(params: {
       : undefined;
 
   const impostorIds = rs.impostorIds ?? [];
-  const impostorFallbackWord = visibleSourcePrompts[safeIdx]?.text ?? null;
+  const impostorFallbackPrompt = visibleSourcePrompts[safeIdx] ?? null;
+  const impostorPhase =
+    game.slug === "impostor"
+      ? rs.impostorPhase ?? (isRevealed ? "revealed" : "voting")
+      : undefined;
+  const impostorHint =
+    rs.impostorCategoryHint ?? impostorFallbackPrompt?.categoryHint ?? null;
   const impostorCard =
     game.slug === "impostor"
       ? impostorIds.length > 0
         ? impostorIds.includes(currentGuestId)
-          ? { isImpostor: true, word: null }
+          ? { isImpostor: true, word: null, categoryHint: impostorHint }
           : {
               isImpostor: false,
-              word: rs.impostorTopic ?? impostorFallbackWord,
+              word: rs.impostorTopic ?? impostorFallbackPrompt?.text ?? null,
+              categoryHint: null,
             }
         : null
+      : undefined;
+
+  const caughtImpostorNames =
+    game.slug === "impostor" &&
+    (impostorPhase === "last_shot" || isRevealed) &&
+    rs.impostorCaughtIds?.length
+      ? rs.impostorCaughtIds
+          .map((id) => guestsById.get(id)?.displayName)
+          .filter((name): name is string => Boolean(name))
+      : undefined;
+
+  const lastShotVotes = rs.impostorLastShotVotes ?? {};
+  const lastShotEligibleCount = [...guestsById.values()].filter(
+    (g) => !impostorIds.includes(g.id)
+  ).length;
+  const lastShotCounts =
+    game.slug === "impostor" && impostorPhase === "last_shot"
+      ? {
+          yes: Object.values(lastShotVotes).filter((v) => v === "yes").length,
+          no: Object.values(lastShotVotes).filter((v) => v === "no").length,
+          totalNonImpostors: lastShotEligibleCount,
+        }
       : undefined;
 
   const revealedImpostorNames =
@@ -605,11 +674,150 @@ export function sanitizeActiveGameDTO(params: {
       : undefined;
 
   const revealedImpostorTopic =
-    isRevealed && game.slug === "impostor"
-      ? rs.impostorTopic ?? impostorFallbackWord ?? undefined
+    isRevealed && game.slug === "impostor" && impostorPhase !== "last_shot"
+      ? rs.impostorTopic ?? impostorFallbackPrompt?.text ?? undefined
       : undefined;
 
-  const eligibleVoters = getEligibleVoters([...guestsById.values()]).length;
+  // Strictly private Zero-Host Mafia state
+  const myMafiaRole =
+    game.slug === "mafia" ? rs.rolesByGuestId?.[currentGuestId] ?? null : null;
+  let mafiaState: ActiveGamePublicDTO["mafiaState"];
+  if (game.slug === "mafia" && rs.mafia) {
+    const m = rs.mafia;
+    const isAlive = m.aliveGuestIds.includes(currentGuestId);
+    const myMafiaPartnerNames =
+      myMafiaRole === "Mafia"
+        ? Object.entries(rs.rolesByGuestId ?? {})
+            .filter(([id, role]) => role === "Mafia" && id !== currentGuestId)
+            .map(([id]) => guestsById.get(id)?.displayName ?? "Partner")
+        : [];
+    const myDetectiveClues =
+      myMafiaRole === "Detective" ? m.detectiveClues[currentGuestId] ?? [] : [];
+    const submittedCount =
+      m.phase === "peek"
+        ? (m.readyGuestIds ?? []).filter((id) => m.aliveGuestIds.includes(id))
+            .length
+        : m.phase === "night"
+        ? Object.keys(m.nightActions).filter((id) =>
+            m.aliveGuestIds.includes(id)
+          ).length
+        : m.phase === "day_vote"
+        ? Object.keys(m.dayVotes).filter((id) => m.aliveGuestIds.includes(id))
+            .length
+        : 0;
+    const myActionSubmitted =
+      m.phase === "peek"
+        ? (m.readyGuestIds ?? []).includes(currentGuestId)
+        : m.phase === "night"
+        ? Boolean(m.nightActions[currentGuestId])
+        : m.phase === "day_vote"
+        ? Boolean(m.dayVotes[currentGuestId])
+        : false;
+    mafiaState = {
+      phase: m.phase,
+      dayNumber: m.dayNumber,
+      aliveGuestIds: m.aliveGuestIds,
+      eliminated: m.eliminated,
+      lastDawnSummary: m.lastDawnSummary,
+      winner: m.winner,
+      myMafiaPartnerNames,
+      myDetectiveClues,
+      myActionSubmitted,
+      submittedCount,
+      totalNeeded: m.aliveGuestIds.length,
+      phaseEndsAt: m.phaseEndsAt,
+      isAlive,
+    };
+  }
+
+  // Strictly private Zero-Host Charades state
+  let charadesState: ActiveGamePublicDTO["charadesState"];
+  if (game.slug === "charades" && charadesStateRaw) {
+    const activeTeam =
+      revealedTeams.length > 0
+        ? revealedTeams[
+            charadesStateRaw.activeTeamIndex % revealedTeams.length
+          ]
+        : null;
+    const myTeam = revealedTeams.find((t) =>
+      t.members.some((m) => m.guestId === currentGuestId)
+    );
+    const isMyTeamActive = Boolean(
+      activeTeam && myTeam && activeTeam.id === myTeam.id
+    );
+    const isActorMe = charadesStateRaw.actorGuestId === currentGuestId;
+    const isOpposingTeam = activeTeam
+      ? Boolean(myTeam && myTeam.id !== activeTeam.id)
+      : !isActorMe;
+    const secretPromptText =
+      charadesStateRaw.status === "acting" && isActorMe
+        ? visibleSourcePrompts[safeIdx]?.text ?? null
+        : null;
+
+    charadesState = {
+      activeTeamIndex: charadesStateRaw.activeTeamIndex,
+      activeTeamId: activeTeam?.id ?? null,
+      activeTeamName: activeTeam?.name ?? "Crew",
+      actorGuestId: charadesStateRaw.actorGuestId,
+      actorName: charadesStateRaw.actorGuestId
+        ? guestsById.get(charadesStateRaw.actorGuestId)?.displayName ?? null
+        : null,
+      isMyTeamActive,
+      isActorMe,
+      isOpposingTeam,
+      status: charadesStateRaw.status,
+      turnEndsAt: charadesStateRaw.turnEndsAt,
+      secretPrompt: secretPromptText,
+      lastOutcome: charadesStateRaw.lastOutcome,
+      lastActorName: charadesStateRaw.lastActorName,
+      lastTeamName: charadesStateRaw.lastTeamName,
+      lastPromptText: charadesStateRaw.lastPromptText,
+    };
+  }
+
+  // Zero-Host Trivia team lock-in state
+  let triviaState: ActiveGamePublicDTO["triviaState"];
+  let triviaCorrectChoice: string | undefined;
+  if (game.slug === "lagos_trivia") {
+    const myTeam = revealedTeams.find((t) =>
+      t.members.some((m) => m.guestId === currentGuestId)
+    );
+    const teamAnsMap = rs.trivia?.teamAnswers ?? {};
+    triviaState = {
+      myTeamId: myTeam?.id ?? null,
+      myTeamName: myTeam?.name ?? null,
+      myTeamChoice: myTeam ? teamAnsMap[myTeam.id]?.choice ?? null : null,
+      teamAnswers: revealedTeams.map((t) => {
+        const entry = teamAnsMap[t.id];
+        return {
+          teamId: t.id,
+          teamName: t.name,
+          color: t.color,
+          locked: Boolean(entry),
+          ...(isRevealed && entry
+            ? { choice: entry.choice, byGuestName: entry.byGuestName }
+            : {}),
+        };
+      }),
+    };
+    if (isRevealed) {
+      triviaCorrectChoice =
+        rs.correctChoice ?? visibleSourcePrompts[safeIdx]?.answer;
+    }
+  }
+
+  const eligibleVoters =
+    game.slug === "two_truths" && rs.spotlightGuestId
+      ? getEligibleVoters([...guestsById.values()]).filter(
+          (g) => g.id !== rs.spotlightGuestId
+        ).length
+      : getEligibleVoters([...guestsById.values()]).length;
+
+  const resolvedCorrectChoice = isRevealed
+    ? triviaCorrectChoice ??
+      rs.correctChoice ??
+      (game.slug === "two_truths" ? rs.speakerLieChoice : undefined)
+    : undefined;
 
   return {
     sessionId: session.id,
@@ -624,6 +832,12 @@ export function sanitizeActiveGameDTO(params: {
     spotlightGuestName: rs.spotlightGuestId
       ? guestsById.get(rs.spotlightGuestId)?.displayName ?? null
       : null,
+    isSpotlightMe:
+      game.slug === "two_truths"
+        ? rs.spotlightGuestId === currentGuestId
+        : undefined,
+    speakerLieLocked:
+      game.slug === "two_truths" ? Boolean(rs.speakerLieChoice) : undefined,
     isRevealed,
     myChoice,
     totalResponses,
@@ -633,15 +847,24 @@ export function sanitizeActiveGameDTO(params: {
     autoAdvanceAt: rs.autoAdvanceAt ?? null,
     ...(isRevealed ? { tally } : {}),
     ...(revealedAuthorName !== undefined ? { revealedAuthorName } : {}),
-    ...(isRevealed && rs.correctChoice
-      ? { revealedCorrectChoice: rs.correctChoice }
+    ...(isRevealed && game.slug === "who_said_it" && rs.whoSaidItSource
+      ? { whoSaidItSource: rs.whoSaidItSource }
+      : {}),
+    ...(resolvedCorrectChoice
+      ? { revealedCorrectChoice: resolvedCorrectChoice }
       : {}),
     ...(revealedImpostorNames !== undefined ? { revealedImpostorNames } : {}),
     ...(revealedImpostorTopic !== undefined ? { revealedImpostorTopic } : {}),
-    ...(game.slug === "mafia"
-      ? { mySecretRole: rs.rolesByGuestId?.[currentGuestId] ?? null }
+    ...(impostorPhase !== undefined ? { impostorPhase } : {}),
+    ...(caughtImpostorNames !== undefined ? { caughtImpostorNames } : {}),
+    ...(game.slug === "impostor" && impostorPhase === "last_shot"
+      ? { myLastShotVote: lastShotVotes[currentGuestId] ?? null, lastShotCounts }
       : {}),
+    ...(game.slug === "mafia" ? { mySecretRole: myMafiaRole } : {}),
+    ...(mafiaState ? { mafiaState } : {}),
     ...(impostorCard !== undefined ? { impostorCard } : {}),
+    ...(charadesState ? { charadesState } : {}),
+    ...(triviaState ? { triviaState } : {}),
   };
 }
 
@@ -917,6 +1140,7 @@ export function sanitizeGuestDashboard(params: {
       includeSpicyPrompts: event.includeSpicyPrompts,
       guestsById,
       currentGuestId: currentGuest.id,
+      teams: revealedTeams,
     }),
     polls: buildPollPublicDTOs(polls, pollOptions, pollVotes, currentGuest.id),
     leaderboard: buildLeaderboardDTO(
