@@ -37,9 +37,12 @@ import {
   buildNextPromptRoundState,
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
+  canForceRevealRound,
   computeRoundScoreAwards,
   computeTriviaAwards,
   countEligibleResponses,
+  getNextRoundReadyThreshold,
+  getVoteDurationSeconds,
   handleCharadesAction,
   initCharadesState,
   initMafiaState,
@@ -47,9 +50,13 @@ import {
   resolveImpostorVotePhase,
   shouldAutoRevealRound,
   submitMafiaAction,
+  usesManualReadyNext,
 } from "../src/lib/game-autopilot";
 import { CURATED_SECRET_MISSIONS } from "../src/lib/data/games-library";
-import { pickWhoSaidItFact } from "../src/lib/randomiser";
+import {
+  pickWhoDroppedTrack,
+  pickWhoSaidItFact,
+} from "../src/lib/randomiser";
 import { sanitizeActiveGameDTO } from "../src/lib/data/dto";
 
 test("PIN hashing and timing-safe verification", () => {
@@ -882,12 +889,12 @@ test("Auto-Pilot triggers reveal only when all checked-in guests vote or timer e
       gameSlug: "who_said_it",
       roundState: baseRound,
       guests,
-      nowMs: 1_000_000 + AUTO_PILOT_VOTE_SECONDS * 1000,
+      nowMs: 1_000_000 + getVoteDurationSeconds("who_said_it") * 1000,
     }),
     true
   );
 
-  // applyRoundReveal sets isRevealed=true, autoAdvanceAt=+12s, clears roundEndsAt, awards +10 once
+  // applyRoundReveal for talking games (who_said_it) sets autoAdvanceAt=null & nextRoundReadyIds=[]
   const revealNow = 1_020_000;
   const { nextRoundState, scoreAwards } = applyRoundReveal({
     gameSlug: "who_said_it",
@@ -899,10 +906,8 @@ test("Auto-Pilot triggers reveal only when all checked-in guests vote or timer e
   assert.equal(nextRoundState.isRevealed, true);
   assert.equal(nextRoundState.pointsAwarded, true);
   assert.equal(nextRoundState.roundEndsAt, null);
-  assert.equal(
-    nextRoundState.autoAdvanceAt,
-    new Date(revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000).toISOString()
-  );
+  assert.equal(nextRoundState.autoAdvanceAt, null);
+  assert.deepEqual(nextRoundState.nextRoundReadyIds, []);
   assert.deepEqual(scoreAwards, [
     {
       guestId: checkedA.id,
@@ -921,22 +926,46 @@ test("Auto-Pilot triggers reveal only when all checked-in guests vote or timer e
     []
   );
 
-  // Advancing increments roundNumber, clears votes/reveal, and starts fresh 35s timer
-  // AND cannot be triggered by guests before autoAdvanceAt expires
+  // Talking games never auto-advance on a timer
   assert.equal(
-    canAutoAdvanceRevealedRound(nextRoundState, revealNow + 5_000),
+    canAutoAdvanceRevealedRound(
+      nextRoundState,
+      revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+    ),
+    false
+  );
+
+  // Trivia still keeps 12s autoAdvanceAt pause
+  const triviaReveal = applyRoundReveal({
+    gameSlug: "lagos_trivia",
+    gameName: "Trivia",
+    roundState: {
+      promptIndex: 0,
+      isRevealed: false,
+      autoPilot: true,
+      responses: {},
+    },
+    autoAwardPoints: false,
+    nowMs: revealNow,
+  });
+  assert.equal(
+    triviaReveal.nextRoundState.autoAdvanceAt,
+    new Date(revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000).toISOString()
+  );
+  assert.equal(
+    canAutoAdvanceRevealedRound(triviaReveal.nextRoundState, revealNow + 5_000),
     false
   );
   assert.equal(
     canAutoAdvanceRevealedRound(
-      { ...nextRoundState, autoPilot: false },
+      { ...triviaReveal.nextRoundState, autoPilot: false },
       revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
     ),
     false
   );
   assert.equal(
     canAutoAdvanceRevealedRound(
-      nextRoundState,
+      triviaReveal.nextRoundState,
       revealNow + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
     ),
     true
@@ -955,6 +984,7 @@ test("Auto-Pilot triggers reveal only when all checked-in guests vote or timer e
   assert.equal(advancedState.isRevealed, false);
   assert.equal(advancedState.pointsAwarded, false);
   assert.deepEqual(advancedState.responses, {});
+  assert.deepEqual(advancedState.nextRoundReadyIds, []);
   assert.equal(advancedState.autoAdvanceAt, null);
   assert.equal(
     advancedState.roundEndsAt,
@@ -1522,4 +1552,312 @@ test("buildLeaderboardDTO aggregates Zero-Host team and solo game scores cleanly
       { id: g3.id, points: 5 },
     ]
   );
+});
+
+test("Human-paced games: manual Ready threshold, 70% AFK force reveal, Two Truths speaker lock guard, and waitingOnNames", () => {
+  const seed = createDemoSeedState();
+  const guests = seed.guests.slice(0, 10).map((g, i) => ({
+    ...g,
+    displayName: `Crew${i + 1} Test`,
+    checkedInAt: new Date().toISOString(),
+  }));
+  const guestsById = new Map(guests.map((g) => [g.id, g]));
+  const impGame = seed.games.find((g) => g.slug === "impostor")!;
+  const ttGame = seed.games.find((g) => g.slug === "two_truths")!;
+
+  assert.equal(usesManualReadyNext("impostor"), true);
+  assert.equal(usesManualReadyNext("two_truths"), true);
+  assert.equal(usesManualReadyNext("lagos_trivia"), false);
+  assert.equal(getNextRoundReadyThreshold(10), 5);
+  assert.equal(getNextRoundReadyThreshold(7), 4);
+
+  // At 4/10 (40%) -> no waitingOnNames, no force reveal
+  const r4: Record<string, string> = {};
+  for (let i = 0; i < 4; i += 1) r4[guests[i].id] = guests[0].id;
+  const rs4 = {
+    roundNumber: 1,
+    promptIndex: 0,
+    impostorIds: [guests[9].id],
+    isRevealed: false,
+    autoPilot: true,
+    responses: r4,
+  };
+  assert.equal(canForceRevealRound("impostor", rs4, guests), false);
+  const dto4 = sanitizeActiveGameDTO({
+    session: {
+      id: "s-4",
+      eventId: seed.event.id,
+      gameId: impGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: rs4,
+      startedAt: "",
+      endedAt: null,
+    },
+    game: impGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: guests[0].id,
+  });
+  assert.equal(dto4?.waitingOnNames, undefined);
+  assert.equal(dto4?.canForceReveal, undefined);
+
+  // At 5/10 (50%) -> waitingOnNames lists remaining 5 first names, still no force reveal
+  const r5 = { ...r4, [guests[4].id]: guests[0].id };
+  const rs5 = { ...rs4, responses: r5 };
+  assert.equal(canForceRevealRound("impostor", rs5, guests), false);
+  const dto5 = sanitizeActiveGameDTO({
+    session: {
+      id: "s-5",
+      eventId: seed.event.id,
+      gameId: impGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: rs5,
+      startedAt: "",
+      endedAt: null,
+    },
+    game: impGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: guests[0].id,
+  });
+  assert.deepEqual(dto5?.waitingOnNames, [
+    "Crew6",
+    "Crew7",
+    "Crew8",
+    "Crew9",
+    "Crew10",
+  ]);
+
+  // At 7/10 (70%) -> canForceReveal is true; Trivia never allows force reveal
+  const r7 = {
+    ...r5,
+    [guests[5].id]: guests[0].id,
+    [guests[6].id]: guests[0].id,
+  };
+  const rs7 = { ...rs4, responses: r7 };
+  assert.equal(canForceRevealRound("impostor", rs7, guests), true);
+  assert.equal(canForceRevealRound("lagos_trivia", rs7, guests), false);
+
+  // Revealed state exposes Ready counts cleanly
+  const dtoRev = sanitizeActiveGameDTO({
+    session: {
+      id: "s-rev",
+      eventId: seed.event.id,
+      gameId: impGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: {
+        ...rs7,
+        isRevealed: true,
+        nextRoundReadyIds: [guests[0].id, guests[1].id],
+      },
+      startedAt: "",
+      endedAt: null,
+    },
+    game: impGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: guests[0].id,
+  });
+  assert.equal(dtoRev?.nextRoundReadyCount, 2);
+  assert.equal(dtoRev?.nextRoundReadyNeeded, 5);
+  assert.equal(dtoRev?.myReadyForNext, true);
+
+  // Two Truths speaker lock guard: never auto-reveal or force-reveal without speakerLieChoice
+  const ttBase = {
+    roundNumber: 1,
+    promptIndex: 0,
+    spotlightGuestId: guests[0].id,
+    isRevealed: false,
+    autoPilot: true,
+    roundEndsAt: new Date(1_000_000).toISOString(),
+    responses: Object.fromEntries(guests.slice(1).map((g) => [g.id, "2"])),
+  };
+  assert.equal(
+    shouldAutoRevealRound({
+      gameSlug: "two_truths",
+      roundState: ttBase,
+      guests,
+      nowMs: 9_999_999,
+    }),
+    false
+  );
+  assert.equal(canForceRevealRound("two_truths", ttBase, guests), false);
+  const ttDto = sanitizeActiveGameDTO({
+    session: {
+      id: "s-tt",
+      eventId: seed.event.id,
+      gameId: ttGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: ttBase,
+      startedAt: "",
+      endedAt: null,
+    },
+    game: ttGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: guests[1].id,
+  });
+  assert.deepEqual(ttDto?.waitingOnNames, ["Crew1 (speaker)"]);
+});
+
+test("Mafia partnerNightHint is strictly private to Mafia partner during night, and mafia:force_advance requires 70%", () => {
+  const seed = createDemoSeedState();
+  const guests = seed.guests.slice(0, 6).map((g, i) => ({
+    ...g,
+    displayName: `Agent${i + 1} One`,
+    checkedInAt: new Date().toISOString(),
+  }));
+  const [m1, m2, doc, det, v1, v2] = guests;
+  const roles = {
+    [m1.id]: "Mafia" as const,
+    [m2.id]: "Mafia" as const,
+    [doc.id]: "Doctor" as const,
+    [det.id]: "Detective" as const,
+    [v1.id]: "Villager" as const,
+    [v2.id]: "Villager" as const,
+  };
+  const mafiaInit = initMafiaState(guests, roles, 1_000_000);
+  const nightState = {
+    roundNumber: 1,
+    promptIndex: 0,
+    isRevealed: false,
+    responses: {},
+    rolesByGuestId: roles,
+    mafia: {
+      ...mafiaInit,
+      phase: "night" as const,
+      nightActions: {
+        [m1.id]: v1.id,
+        [doc.id]: v2.id,
+        [det.id]: m1.id,
+      },
+    },
+  };
+  const mafiaGame = seed.games.find((g) => g.slug === "mafia")!;
+  const guestsById = new Map(guests.map((g) => [g.id, g]));
+  const sessionBase = {
+    id: "s-mafia",
+    eventId: seed.event.id,
+    gameId: mafiaGame.id,
+    status: "active" as const,
+    winnerSummary: "",
+    roundState: nightState,
+    startedAt: "",
+    endedAt: null,
+  };
+
+  // Mafia partner m2 sees m1's target whisper
+  const m2Dto = sanitizeActiveGameDTO({
+    session: sessionBase,
+    game: mafiaGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: m2.id,
+  });
+  assert.deepEqual(m2Dto?.mafiaState?.partnerNightHint, {
+    partnerName: "Agent1",
+    targetName: v1.displayName,
+  });
+  assert.deepEqual(m2Dto?.mafiaState?.waitingOnNames, [
+    "Agent2",
+    "Agent5",
+    "Agent6",
+  ]);
+
+  // Doctor, Detective, and Villager never see partnerNightHint
+  for (const nonMafia of [doc, det, v1]) {
+    const dto = sanitizeActiveGameDTO({
+      session: sessionBase,
+      game: mafiaGame,
+      includeSpicyPrompts: true,
+      guestsById,
+      currentGuestId: nonMafia.id,
+    });
+    assert.equal(dto?.mafiaState?.partnerNightHint, undefined);
+  }
+
+  // At 3/6 (50%) -> mafia:force_advance rejected
+  const failForce = submitMafiaAction({
+    roundState: nightState,
+    guestId: m2.id,
+    choice: "mafia:force_advance",
+    guests,
+    nowMs: 1_010_000,
+  });
+  assert.equal(failForce.ok, false);
+
+  // At 5/6 (>=70%) -> mafia:force_advance resolves Night -> Day Vote
+  const night5 = {
+    ...nightState,
+    mafia: {
+      ...nightState.mafia,
+      nightActions: {
+        ...nightState.mafia.nightActions,
+        [m2.id]: v1.id,
+        [v1.id]: m1.id,
+      },
+    },
+  };
+  const okForce = submitMafiaAction({
+    roundState: night5,
+    guestId: m2.id,
+    choice: "mafia:force_advance",
+    guests,
+    nowMs: 1_010_000,
+  });
+  assert.equal(okForce.ok, true);
+  if (okForce.ok) {
+    assert.equal(okForce.nextRoundState.mafia?.phase, "day_vote");
+  }
+});
+
+test("Zero-repeat quote and track pickers cycle entire pool before repeating", () => {
+  const seed = createDemoSeedState();
+  const guests = seed.guests.slice(0, 3).map((g, i) => ({
+    ...g,
+    funFact: `Unique secret fact ${i + 1}`,
+    checkedInAt: new Date().toISOString(),
+  }));
+
+  const seenQuotes = new Set<string>();
+  let lastAuthor: string | undefined;
+  for (let i = 0; i < 3; i += 1) {
+    const picked = pickWhoSaidItFact(guests, lastAuthor, [], [...seenQuotes]);
+    assert.ok(picked);
+    assert.equal(seenQuotes.has(picked.quote), false);
+    seenQuotes.add(picked.quote);
+    lastAuthor = picked.authorId;
+  }
+  // After all 3 used, fallback still returns a valid quote
+  assert.ok(pickWhoSaidItFact(guests, lastAuthor, [], [...seenQuotes]));
+
+  const songs = [0, 1, 2].map((i) => ({
+    id: `song-${i}`,
+    eventId: seed.event.id,
+    guestId: guests[i].id,
+    title: `Track ${i}`,
+    artist: `Artist ${i}`,
+    normalizedKey: `artist ${i}::track ${i}`,
+    spotifyUrl: "",
+    spotifyTrackId: "",
+    artworkUrl: "",
+    category: "arrival" as const,
+    status: "approved" as const,
+    createdAt: "",
+  }));
+
+  const seenSongs = new Set<string>();
+  let lastSongId: string | undefined;
+  for (let i = 0; i < 3; i += 1) {
+    const picked = pickWhoDroppedTrack(songs, lastSongId, [...seenSongs]);
+    assert.ok(picked);
+    assert.equal(seenSongs.has(picked.songId), false);
+    seenSongs.add(picked.songId);
+    lastSongId = picked.songId;
+  }
+  assert.ok(pickWhoDroppedTrack(songs, lastSongId, [...seenSongs]));
 });

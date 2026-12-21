@@ -38,7 +38,13 @@ import type {
   TeamWithMembersDTO,
 } from "../types";
 import { normalizeGuestName } from "../randomiser";
-import { getEligibleVoters } from "../game-autopilot";
+import {
+  canForceRevealRound,
+  getEligibleVoters,
+  getNextRoundReadyThreshold,
+  isAutoPilotVotingGame,
+  usesManualReadyNext,
+} from "../game-autopilot";
 
 export function toGuestPublicDTO(
   guest: GuestRecord,
@@ -681,6 +687,9 @@ export function sanitizeActiveGameDTO(params: {
       ? rs.impostorTopic ?? impostorFallbackPrompt?.text ?? undefined
       : undefined;
 
+  const allGuestsList = [...guestsById.values()];
+  const eligibleGuestsList = getEligibleVoters(allGuestsList);
+
   // Strictly private Zero-Host Mafia state
   const myMafiaRole =
     game.slug === "mafia" ? rs.rolesByGuestId?.[currentGuestId] ?? null : null;
@@ -694,6 +703,27 @@ export function sanitizeActiveGameDTO(params: {
             .filter(([id, role]) => role === "Mafia" && id !== currentGuestId)
             .map(([id]) => guestsById.get(id)?.displayName ?? "Partner")
         : [];
+    let partnerNightHint:
+      | { partnerName: string; targetName: string }
+      | null
+      | undefined;
+    if (myMafiaRole === "Mafia" && m.phase === "night") {
+      partnerNightHint = null;
+      const partnerId = Object.entries(rs.rolesByGuestId ?? {}).find(
+        ([id, role]) =>
+          role === "Mafia" &&
+          id !== currentGuestId &&
+          m.aliveGuestIds.includes(id) &&
+          Boolean(m.nightActions[id])
+      )?.[0];
+      if (partnerId) {
+        const targetId = m.nightActions[partnerId];
+        partnerNightHint = {
+          partnerName: firstNameOf(partnerId),
+          targetName: guestsById.get(targetId)?.displayName ?? "Player",
+        };
+      }
+    }
     const myDetectiveClues =
       myMafiaRole === "Detective" ? m.detectiveClues[currentGuestId] ?? [] : [];
     const submittedCount =
@@ -716,6 +746,24 @@ export function sanitizeActiveGameDTO(params: {
         : m.phase === "day_vote"
         ? Boolean(m.dayVotes[currentGuestId])
         : false;
+    let mafiaWaitingOnNames: string[] | undefined;
+    if (
+      m.phase !== "game_over" &&
+      m.aliveGuestIds.length > 0 &&
+      submittedCount >= Math.ceil(m.aliveGuestIds.length / 2) &&
+      submittedCount < m.aliveGuestIds.length
+    ) {
+      const actedSet =
+        m.phase === "peek"
+          ? new Set(m.readyGuestIds ?? [])
+          : m.phase === "night"
+          ? new Set(Object.keys(m.nightActions))
+          : new Set(Object.keys(m.dayVotes));
+      const pending = m.aliveGuestIds
+        .filter((id) => !actedSet.has(id))
+        .map((id) => firstNameOf(id));
+      if (pending.length > 0) mafiaWaitingOnNames = pending;
+    }
     mafiaState = {
       phase: m.phase,
       dayNumber: m.dayNumber,
@@ -730,6 +778,8 @@ export function sanitizeActiveGameDTO(params: {
       totalNeeded: m.aliveGuestIds.length,
       phaseEndsAt: m.phaseEndsAt,
       isAlive,
+      ...(partnerNightHint !== undefined ? { partnerNightHint } : {}),
+      ...(mafiaWaitingOnNames ? { waitingOnNames: mafiaWaitingOnNames } : {}),
     };
   }
 
@@ -811,10 +861,61 @@ export function sanitizeActiveGameDTO(params: {
 
   const eligibleVoters =
     game.slug === "two_truths" && rs.spotlightGuestId
-      ? getEligibleVoters([...guestsById.values()]).filter(
-          (g) => g.id !== rs.spotlightGuestId
-        ).length
-      : getEligibleVoters([...guestsById.values()]).length;
+      ? eligibleGuestsList.filter((g) => g.id !== rs.spotlightGuestId).length
+      : eligibleGuestsList.length;
+
+  const isStandardVoting =
+    isAutoPilotVotingGame(game.slug) &&
+    game.slug !== "lagos_trivia" &&
+    !(game.slug === "impostor" && impostorPhase === "last_shot");
+
+  const canForceReveal =
+    isStandardVoting && !isRevealed
+      ? canForceRevealRound(game.slug, rs, allGuestsList)
+      : false;
+
+  let waitingOnNames: string[] | undefined;
+  if (isStandardVoting && !isRevealed) {
+    if (game.slug === "two_truths" && rs.spotlightGuestId) {
+      const voters = eligibleGuestsList.filter(
+        (g) => g.id !== rs.spotlightGuestId
+      );
+      const lockedCount = voters.filter((g) => Boolean(responses[g.id])).length;
+      if (voters.length > 0 && lockedCount >= Math.ceil(voters.length / 2)) {
+        const pending = voters
+          .filter((g) => !responses[g.id])
+          .map((g) => firstNameOf(g.id));
+        if (!rs.speakerLieChoice) {
+          pending.push(`${firstNameOf(rs.spotlightGuestId)} (speaker)`);
+        }
+        if (pending.length > 0) waitingOnNames = pending;
+      }
+    } else if (eligibleGuestsList.length > 0) {
+      const lockedCount = eligibleGuestsList.filter((g) =>
+        Boolean(responses[g.id])
+      ).length;
+      if (
+        lockedCount >= Math.ceil(eligibleGuestsList.length / 2) &&
+        lockedCount < eligibleGuestsList.length
+      ) {
+        const pending = eligibleGuestsList
+          .filter((g) => !responses[g.id])
+          .map((g) => firstNameOf(g.id));
+        if (pending.length > 0) waitingOnNames = pending;
+      }
+    }
+  }
+
+  let nextRoundReadyCount: number | undefined;
+  let nextRoundReadyNeeded: number | undefined;
+  let myReadyForNext: boolean | undefined;
+  if (isRevealed && usesManualReadyNext(game.slug)) {
+    const eligibleIds = new Set(eligibleGuestsList.map((g) => g.id));
+    const readyList = rs.nextRoundReadyIds ?? [];
+    nextRoundReadyCount = readyList.filter((id) => eligibleIds.has(id)).length;
+    nextRoundReadyNeeded = getNextRoundReadyThreshold(eligibleGuestsList.length);
+    myReadyForNext = readyList.includes(currentGuestId);
+  }
 
   const resolvedCorrectChoice = isRevealed
     ? triviaCorrectChoice ??
@@ -848,6 +949,15 @@ export function sanitizeActiveGameDTO(params: {
     autoPilot: Boolean(rs.autoPilot),
     roundEndsAt: rs.roundEndsAt ?? null,
     autoAdvanceAt: rs.autoAdvanceAt ?? null,
+    ...(canForceReveal ? { canForceReveal: true } : {}),
+    ...(waitingOnNames ? { waitingOnNames } : {}),
+    ...(nextRoundReadyNeeded !== undefined
+      ? {
+          nextRoundReadyCount,
+          nextRoundReadyNeeded,
+          myReadyForNext,
+        }
+      : {}),
     ...(isRevealed ? { tally } : {}),
     ...(revealedAuthorName !== undefined ? { revealedAuthorName } : {}),
     ...(isRevealed && game.slug === "who_said_it" && rs.whoSaidItSource

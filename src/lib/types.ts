@@ -485,6 +485,9 @@ export interface GameRoundState {
   autoPilot?: boolean;
   roundEndsAt?: string | null;
   autoAdvanceAt?: string | null;
+  nextRoundReadyIds?: string[];
+  usedQuotes?: string[];
+  usedSongIds?: string[];
 }
 
 export interface GameSessionRecord {
@@ -596,6 +599,11 @@ export interface ActiveGamePublicDTO {
   autoPilot: boolean;
   roundEndsAt: string | null;
   autoAdvanceAt: string | null;
+  nextRoundReadyCount?: number;
+  nextRoundReadyNeeded?: number;
+  myReadyForNext?: boolean;
+  canForceReveal?: boolean;
+  waitingOnNames?: string[];
   // Revealed-only fields (strictly undefined/null until isRevealed === true):
   tally?: Array<{
     key: string;
@@ -632,6 +640,8 @@ export interface ActiveGamePublicDTO {
     totalNeeded: number;
     phaseEndsAt: string | null;
     isAlive: boolean;
+    partnerNightHint?: { partnerName: string; targetName: string } | null;
+    waitingOnNames?: string[];
   };
   // Private Impostor card ONLY for the current guest:
   impostorCard?: {

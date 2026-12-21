@@ -427,12 +427,14 @@ function matchGuestByAuthorName(
 
 /**
  * Picks an anonymous quote from RSVP Secret Ammo (funFact) and/or Flux WhatsApp
- * group chat prompts, avoiding repeating the previous author when possible.
+ * group chat prompts, avoiding repeating used quotes until the whole deck cycles
+ * and preferring a different author than the previous round when possible.
  */
 export function pickWhoSaidItFact(
   guests: GuestRecord[],
   excludeAuthorId?: string,
-  groupChatPrompts?: GamePrompt[]
+  groupChatPrompts?: GamePrompt[],
+  usedQuotes?: string[]
 ): { authorId: string; quote: string; source: "rsvp" | "group_chat" } | null {
   const pool: Array<{
     authorId: string;
@@ -465,21 +467,27 @@ export function pickWhoSaidItFact(
 
   if (pool.length === 0) return null;
 
+  const usedSet = new Set(usedQuotes ?? []);
+  const unusedPool =
+    usedSet.size > 0 ? pool.filter((item) => !usedSet.has(item.quote)) : pool;
+  const candidatePool = unusedPool.length > 0 ? unusedPool : pool;
+
   const filtered =
-    pool.length > 1 && excludeAuthorId
-      ? pool.filter((item) => item.authorId !== excludeAuthorId)
-      : pool;
-  const chosen = shuffleArray(filtered.length > 0 ? filtered : pool)[0];
+    candidatePool.length > 1 && excludeAuthorId
+      ? candidatePool.filter((item) => item.authorId !== excludeAuthorId)
+      : candidatePool;
+  const chosen = shuffleArray(filtered.length > 0 ? filtered : candidatePool)[0];
   return chosen ?? null;
 }
 
 /**
  * Picks an approved song from the crew's secret submissions for "Who Dropped This Track?",
- * avoiding repeating the exact previous track when possible.
+ * avoiding repeating used tracks until the entire playlist cycles.
  */
 export function pickWhoDroppedTrack(
   songs: SongSubmissionRecord[],
-  excludeSongId?: string
+  excludeSongId?: string,
+  usedSongIds?: string[]
 ): {
   songId: string;
   title: string;
@@ -492,11 +500,16 @@ export function pickWhoDroppedTrack(
   const approved = songs.filter((s) => s.status === "approved");
   if (approved.length === 0) return null;
 
+  const usedSet = new Set(usedSongIds ?? []);
+  const unused =
+    usedSet.size > 0 ? approved.filter((s) => !usedSet.has(s.id)) : approved;
+  const candidatePool = unused.length > 0 ? unused : approved;
+
   const filtered =
-    approved.length > 1 && excludeSongId
-      ? approved.filter((s) => s.id !== excludeSongId)
-      : approved;
-  const chosen = shuffleArray(filtered)[0];
+    candidatePool.length > 1 && excludeSongId
+      ? candidatePool.filter((s) => s.id !== excludeSongId)
+      : candidatePool;
+  const chosen = shuffleArray(filtered.length > 0 ? filtered : candidatePool)[0];
   if (!chosen) return null;
 
   return {

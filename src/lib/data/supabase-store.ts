@@ -27,8 +27,10 @@ import {
   buildNextPromptRoundState,
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
+  canForceRevealRound,
   computeTriviaAwards,
   getEligibleVoters,
+  getNextRoundReadyThreshold,
   getRevealPauseSeconds,
   getVoteDurationSeconds,
   handleCharadesAction,
@@ -39,6 +41,7 @@ import {
   resolveImpostorVotePhase,
   shouldAutoRevealRound,
   submitMafiaAction,
+  usesManualReadyNext,
 } from "@/lib/game-autopilot";
 import { parseSpotifyTrackId } from "@/lib/spotify";
 import {
@@ -408,6 +411,11 @@ function mapGameSession(row: any): GameSessionRecord {
       autoPilot: Boolean(rs.autoPilot),
       roundEndsAt: rs.roundEndsAt ?? null,
       autoAdvanceAt: rs.autoAdvanceAt ?? null,
+      nextRoundReadyIds: Array.isArray(rs.nextRoundReadyIds)
+        ? rs.nextRoundReadyIds
+        : undefined,
+      usedQuotes: Array.isArray(rs.usedQuotes) ? rs.usedQuotes : undefined,
+      usedSongIds: Array.isArray(rs.usedSongIds) ? rs.usedSongIds : undefined,
     },
     startedAt: row.started_at ?? null,
     endedAt: row.ended_at ?? null,
@@ -2518,6 +2526,94 @@ export class SupabaseRepository implements EventRepository {
       return { ok: true };
     }
 
+    if (trimmedChoice === "round:ready_next") {
+      if (!usesManualReadyNext(game.slug)) {
+        return {
+          ok: false,
+          error: "This game does not use Ready for Next Round.",
+          status: 400,
+        };
+      }
+      if (!session.roundState.isRevealed) {
+        return { ok: true };
+      }
+      const nextReady = Array.from(
+        new Set([...(session.roundState.nextRoundReadyIds ?? []), guestId])
+      );
+      const eligible = getEligibleVoters(bundle.guests);
+      const eligibleIds = new Set(eligible.map((g) => g.id));
+      const readyCount = nextReady.filter((id) => eligibleIds.has(id)).length;
+      const needed = getNextRoundReadyThreshold(eligible.length);
+
+      let nextState: GameRoundState;
+      if (readyCount >= needed) {
+        const songs =
+          game.slug === "who_dropped_track"
+            ? await this.db
+                .from("song_submissions")
+                .select("*")
+                .eq("event_id", eventId)
+                .then((r) => (r.data ?? []).map(mapSong))
+            : [];
+        nextState = buildNextPromptRoundState({
+          game,
+          currentRoundState: session.roundState,
+          guests: bundle.guests,
+          songs,
+          includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+          delta: 1,
+        });
+      } else {
+        nextState = {
+          ...session.roundState,
+          nextRoundReadyIds: nextReady,
+        };
+      }
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: nextState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true };
+    }
+
+    if (trimmedChoice === "round:force_reveal") {
+      if (session.roundState.isRevealed) {
+        return { ok: true };
+      }
+      if (!canForceRevealRound(game.slug, session.roundState, bundle.guests)) {
+        return {
+          ok: false,
+          error: "Wait for at least 70% of the crew to vote first.",
+          status: 409,
+        };
+      }
+      let nextState: GameRoundState;
+      if (game.slug === "impostor") {
+        const res = resolveImpostorVotePhase({
+          gameName: game.name,
+          roundState: session.roundState,
+        });
+        nextState = res.nextRoundState;
+        await insertAwards(res.scoreAwards);
+      } else {
+        const res = applyRoundReveal({
+          gameSlug: game.slug,
+          gameName: game.name,
+          roundState: session.roundState,
+          autoAwardPoints: true,
+        });
+        nextState = res.nextRoundState;
+        await insertAwards(res.scoreAwards);
+      }
+      await this.db
+        .from("game_sessions")
+        .update({ round_state: nextState })
+        .eq("id", session.id);
+      await this.bumpSyncVersion(eventId);
+      return { ok: true };
+    }
+
     if (session.roundState.isRevealed) {
       return { ok: false, error: "Round results are already revealed!", status: 409 };
     }
@@ -3193,6 +3289,9 @@ export class SupabaseRepository implements EventRepository {
         impostorCategoryHint,
         impostorIds,
         impostorPhase: game.slug === "impostor" ? "voting" : undefined,
+        nextRoundReadyIds: [],
+        usedQuotes: wsi ? [wsi.quote] : undefined,
+        usedSongIds: wdt ? [wdt.songId] : undefined,
         ...timers,
       };
 
@@ -3281,6 +3380,7 @@ export class SupabaseRepository implements EventRepository {
         pointsAwarded: false,
         correctChoice: undefined,
         responses: {},
+        nextRoundReadyIds: [],
         ...timers,
       };
     } else if (input.action === "reveal_round") {
@@ -3361,6 +3461,7 @@ export class SupabaseRepository implements EventRepository {
       nextState.isRevealed = false;
       nextState.roundEndsAt = null;
       nextState.autoAdvanceAt = null;
+      nextState.nextRoundReadyIds = [];
     } else if (input.action === "deal_roles") {
       if (game?.slug === "impostor") {
         const timers = buildNextRoundTimers(
@@ -3375,6 +3476,7 @@ export class SupabaseRepository implements EventRepository {
           impostorCaughtIds: undefined,
           impostorLastShotVotes: undefined,
           responses: {},
+          nextRoundReadyIds: [],
           isRevealed: false,
           pointsAwarded: false,
           ...timers,
@@ -3397,9 +3499,11 @@ export class SupabaseRepository implements EventRepository {
           nextState.autoAdvanceAt = null;
         } else {
           nextState.roundEndsAt = null;
-          nextState.autoAdvanceAt = new Date(
-            Date.now() + getRevealPauseSeconds(game?.slug ?? "") * 1000
-          ).toISOString();
+          nextState.autoAdvanceAt = usesManualReadyNext(game?.slug ?? "")
+            ? null
+            : new Date(
+                Date.now() + getRevealPauseSeconds(game?.slug ?? "") * 1000
+              ).toISOString();
         }
       } else {
         nextState.roundEndsAt = null;

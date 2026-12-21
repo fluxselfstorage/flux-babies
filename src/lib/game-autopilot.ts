@@ -26,13 +26,13 @@ export const AUTO_PILOT_VOTING_SLUGS = new Set([
   "lagos_trivia",
 ]);
 
-export const AUTO_PILOT_VOTE_SECONDS = 35;
+export const AUTO_PILOT_VOTE_SECONDS = 60;
 export const AUTO_PILOT_TRIVIA_SECONDS = 25;
 export const AUTO_PILOT_REVEAL_PAUSE_SECONDS = 12;
-export const IMPOSTOR_LAST_SHOT_SECONDS = 20;
-export const MAFIA_PEEK_SECONDS = 15;
-export const MAFIA_NIGHT_SECONDS = 25;
-export const MAFIA_DAY_VOTE_SECONDS = 90;
+export const IMPOSTOR_LAST_SHOT_SECONDS = 35;
+export const MAFIA_PEEK_SECONDS = 45;
+export const MAFIA_NIGHT_SECONDS = 40;
+export const MAFIA_DAY_VOTE_SECONDS = 240;
 export const CHARADES_TURN_SECONDS = 60;
 
 export interface ScoreAwardEntry {
@@ -44,9 +44,8 @@ export interface ScoreAwardEntry {
 
 export function getVoteDurationSeconds(gameSlug: string): number {
   if (gameSlug === "lagos_trivia") return AUTO_PILOT_TRIVIA_SECONDS;
-  if (gameSlug === "who_dropped_track") return 45;
-  if (gameSlug === "two_truths") return 90;
-  if (gameSlug === "impostor") return 120;
+  if (gameSlug === "impostor" || gameSlug === "two_truths") return 240;
+  if (gameSlug === "who_dropped_track") return 60;
   return AUTO_PILOT_VOTE_SECONDS;
 }
 
@@ -56,6 +55,51 @@ export function getRevealPauseSeconds(gameSlug: string): number {
 
 export function isAutoPilotVotingGame(slug: string): boolean {
   return AUTO_PILOT_VOTING_SLUGS.has(slug);
+}
+
+export function usesManualReadyNext(gameSlug: string): boolean {
+  return isAutoPilotVotingGame(gameSlug) && gameSlug !== "lagos_trivia";
+}
+
+export function getNextRoundReadyThreshold(eligibleCount: number): number {
+  return Math.max(1, Math.ceil(eligibleCount / 2));
+}
+
+export function canForceRevealRound(
+  gameSlug: string,
+  roundState: GameRoundState,
+  guests: GuestRecord[]
+): boolean {
+  if (
+    !isAutoPilotVotingGame(gameSlug) ||
+    roundState.isRevealed ||
+    gameSlug === "lagos_trivia"
+  ) {
+    return false;
+  }
+  if (gameSlug === "impostor" && roundState.impostorPhase === "last_shot") {
+    return false;
+  }
+  if (
+    gameSlug === "two_truths" &&
+    roundState.spotlightGuestId &&
+    !roundState.speakerLieChoice
+  ) {
+    return false;
+  }
+  const excludeId =
+    gameSlug === "two_truths" ? roundState.spotlightGuestId : undefined;
+  const { lockedIn, totalEligible } = countEligibleResponses(
+    roundState.responses ?? {},
+    guests,
+    excludeId
+  );
+  return (
+    totalEligible > 1 &&
+    lockedIn > 0 &&
+    lockedIn < totalEligible &&
+    lockedIn >= Math.ceil(totalEligible * 0.7)
+  );
 }
 
 export function getEligibleVoters(guests: GuestRecord[]): GuestRecord[] {
@@ -164,6 +208,15 @@ export function shouldAutoRevealRound(params: {
     return false;
   }
 
+  // Never auto-reveal Two Truths until the Hot Seat speaker locks their secret lie
+  if (
+    gameSlug === "two_truths" &&
+    roundState.spotlightGuestId &&
+    !roundState.speakerLieChoice
+  ) {
+    return false;
+  }
+
   const excludeId =
     gameSlug === "two_truths" ? roundState.spotlightGuestId : undefined;
   const { lockedIn, totalEligible } = countEligibleResponses(
@@ -258,9 +311,12 @@ export function applyRoundReveal(params: {
     pointsAwarded:
       Boolean(roundState.pointsAwarded) || scoreAwards.length > 0,
     roundEndsAt: null,
-    autoAdvanceAt: roundState.autoPilot
+    autoAdvanceAt: usesManualReadyNext(gameSlug)
+      ? null
+      : roundState.autoPilot
       ? new Date(nowMs + getRevealPauseSeconds(gameSlug) * 1000).toISOString()
       : null,
+    ...(usesManualReadyNext(gameSlug) ? { nextRoundReadyIds: [] } : {}),
   };
 
   return { nextRoundState, scoreAwards };
@@ -703,6 +759,49 @@ export function submitMafiaAction(params: {
       error: "You've been eliminated — watch the drama unfold!",
       status: 403,
     };
+  }
+
+  if (choice === "mafia:force_advance") {
+    const aliveIds = mafia.aliveGuestIds;
+    const submittedCount =
+      mafia.phase === "peek"
+        ? (mafia.readyGuestIds ?? []).filter((id) => aliveIds.includes(id)).length
+        : mafia.phase === "night"
+        ? Object.keys(mafia.nightActions).filter((id) => aliveIds.includes(id))
+            .length
+        : Object.keys(mafia.dayVotes).filter((id) => aliveIds.includes(id))
+            .length;
+    if (
+      aliveIds.length === 0 ||
+      submittedCount === 0 ||
+      submittedCount < Math.ceil(aliveIds.length * 0.7)
+    ) {
+      return {
+        ok: false,
+        error: "Wait for at least 70% of players before continuing.",
+        status: 409,
+      };
+    }
+    if (mafia.phase === "peek") {
+      return {
+        ok: true,
+        nextRoundState: {
+          ...roundState,
+          mafia: {
+            ...mafia,
+            phase: "night",
+            phaseEndsAt: new Date(
+              nowMs + MAFIA_NIGHT_SECONDS * 1000
+            ).toISOString(),
+          },
+        },
+        scoreAwards: [],
+      };
+    }
+    if (mafia.phase === "night") {
+      return { ok: true, ...resolveMafiaNight(roundState, guests, nowMs) };
+    }
+    return { ok: true, ...resolveMafiaDayVote(roundState, guests, nowMs) };
   }
 
   if (mafia.phase === "peek" && choice === "mafia:ready") {
@@ -1185,13 +1284,29 @@ export function buildNextPromptRoundState(params: {
       ? pickWhoSaidItFact(
           guests,
           currentRoundState.whoSaidItAuthorId,
-          game.prompts
+          game.prompts,
+          currentRoundState.usedQuotes
         )
       : null;
+  const nextUsedQuotes = wsi
+    ? (currentRoundState.usedQuotes ?? []).includes(wsi.quote)
+      ? [wsi.quote]
+      : [...(currentRoundState.usedQuotes ?? []), wsi.quote]
+    : currentRoundState.usedQuotes;
+
   const wdt =
     game.slug === "who_dropped_track"
-      ? pickWhoDroppedTrack(songs, currentRoundState.trackSongId)
+      ? pickWhoDroppedTrack(
+          songs,
+          currentRoundState.trackSongId,
+          currentRoundState.usedSongIds
+        )
       : null;
+  const nextUsedSongIds = wdt
+    ? (currentRoundState.usedSongIds ?? []).includes(wdt.songId)
+      ? [wdt.songId]
+      : [...(currentRoundState.usedSongIds ?? []), wdt.songId]
+    : currentRoundState.usedSongIds;
   const nextImpostorPrompt =
     game.slug === "impostor"
       ? visiblePrompts[nextIdx] ?? game.prompts[nextIdx]
@@ -1250,6 +1365,9 @@ export function buildNextPromptRoundState(params: {
     isRevealed: false,
     pointsAwarded: false,
     responses: {},
+    nextRoundReadyIds: [],
+    usedQuotes: game.slug === "who_said_it" ? nextUsedQuotes : currentRoundState.usedQuotes,
+    usedSongIds: game.slug === "who_dropped_track" ? nextUsedSongIds : currentRoundState.usedSongIds,
     ...timers,
   };
 }

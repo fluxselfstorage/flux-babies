@@ -31,8 +31,10 @@ import {
   buildNextPromptRoundState,
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
+  canForceRevealRound,
   computeTriviaAwards,
   getEligibleVoters,
+  getNextRoundReadyThreshold,
   getRevealPauseSeconds,
   getVoteDurationSeconds,
   handleCharadesAction,
@@ -43,6 +45,7 @@ import {
   resolveImpostorVotePhase,
   shouldAutoRevealRound,
   submitMafiaAction,
+  usesManualReadyNext,
 } from "@/lib/game-autopilot";
 import { parseSpotifyTrackId } from "@/lib/spotify";
 import {
@@ -1785,6 +1788,76 @@ export class DemoFileRepository implements EventRepository {
       return { ok: true };
     }
 
+    if (trimmedChoice === "round:ready_next") {
+      if (!usesManualReadyNext(game.slug)) {
+        return {
+          ok: false,
+          error: "This game does not use Ready for Next Round.",
+          status: 400,
+        };
+      }
+      if (!session.roundState.isRevealed) {
+        return { ok: true };
+      }
+      const nextReady = Array.from(
+        new Set([...(session.roundState.nextRoundReadyIds ?? []), guestId])
+      );
+      const eligible = getEligibleVoters(state.guests);
+      const eligibleIds = new Set(eligible.map((g) => g.id));
+      const readyCount = nextReady.filter((id) => eligibleIds.has(id)).length;
+      const needed = getNextRoundReadyThreshold(eligible.length);
+
+      if (readyCount >= needed) {
+        session.roundState = buildNextPromptRoundState({
+          game,
+          currentRoundState: session.roundState,
+          guests: state.guests,
+          songs: state.songs,
+          includeSpicyPrompts: state.event.includeSpicyPrompts,
+          delta: 1,
+        });
+      } else {
+        session.roundState = {
+          ...session.roundState,
+          nextRoundReadyIds: nextReady,
+        };
+      }
+      persistState(state);
+      return { ok: true };
+    }
+
+    if (trimmedChoice === "round:force_reveal") {
+      if (session.roundState.isRevealed) {
+        return { ok: true };
+      }
+      if (!canForceRevealRound(game.slug, session.roundState, state.guests)) {
+        return {
+          ok: false,
+          error: "Wait for at least 70% of the crew to vote first.",
+          status: 409,
+        };
+      }
+      if (game.slug === "impostor") {
+        const res = resolveImpostorVotePhase({
+          gameName: game.name,
+          roundState: session.roundState,
+        });
+        session.roundState = res.nextRoundState;
+        pushAwards(res.scoreAwards);
+      } else {
+        const res = applyRoundReveal({
+          gameSlug: game.slug,
+          gameName: game.name,
+          roundState: session.roundState,
+          autoAwardPoints: true,
+        });
+        session.roundState = res.nextRoundState;
+        pushAwards(res.scoreAwards);
+      }
+      persistState(state);
+      return { ok: true };
+    }
+
     if (session.roundState.isRevealed) {
       return {
         ok: false,
@@ -2362,6 +2435,9 @@ export class DemoFileRepository implements EventRepository {
           impostorCategoryHint,
           impostorIds,
           impostorPhase: game.slug === "impostor" ? "voting" : undefined,
+          nextRoundReadyIds: [],
+          usedQuotes: wsi ? [wsi.quote] : undefined,
+          usedSongIds: wdt ? [wdt.songId] : undefined,
           ...timers,
         },
         startedAt: now,
@@ -2412,6 +2488,7 @@ export class DemoFileRepository implements EventRepository {
           pointsAwarded: false,
           correctChoice: undefined,
           responses: {},
+          nextRoundReadyIds: [],
           ...timers,
         };
       } else if (input.action === "reveal_round") {
@@ -2488,6 +2565,7 @@ export class DemoFileRepository implements EventRepository {
         session.roundState.isRevealed = false;
         session.roundState.roundEndsAt = null;
         session.roundState.autoAdvanceAt = null;
+        session.roundState.nextRoundReadyIds = [];
       } else if (input.action === "deal_roles") {
         if (game?.slug === "impostor") {
           const timers = buildNextRoundTimers(
@@ -2502,6 +2580,7 @@ export class DemoFileRepository implements EventRepository {
             impostorCaughtIds: undefined,
             impostorLastShotVotes: undefined,
             responses: {},
+            nextRoundReadyIds: [],
             isRevealed: false,
             pointsAwarded: false,
             ...timers,
@@ -2524,9 +2603,13 @@ export class DemoFileRepository implements EventRepository {
             session.roundState.autoAdvanceAt = null;
           } else {
             session.roundState.roundEndsAt = null;
-            session.roundState.autoAdvanceAt = new Date(
-              Date.now() + getRevealPauseSeconds(game?.slug ?? "") * 1000
-            ).toISOString();
+            session.roundState.autoAdvanceAt = usesManualReadyNext(
+              game?.slug ?? ""
+            )
+              ? null
+              : new Date(
+                  Date.now() + getRevealPauseSeconds(game?.slug ?? "") * 1000
+                ).toISOString();
           }
         } else {
           session.roundState.roundEndsAt = null;

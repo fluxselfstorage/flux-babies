@@ -28,6 +28,9 @@ import {
   getVoteDurationSeconds,
   IMPOSTOR_LAST_SHOT_SECONDS,
   isAutoPilotVotingGame,
+  MAFIA_DAY_VOTE_SECONDS,
+  MAFIA_NIGHT_SECONDS,
+  MAFIA_PEEK_SECONDS,
 } from "@/lib/game-autopilot";
 import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { LivePollCard } from "@/components/guest/LivePollCard";
@@ -82,7 +85,11 @@ function CountdownRing({
           strokeDashoffset={strokeDashoffset}
         />
       </svg>
-      <span className={secsLeft <= 5 ? "text-red-600" : ""}>{secsLeft}s</span>
+      <span className={secsLeft <= 5 ? "text-red-600" : ""}>
+        {secsLeft >= 60
+          ? `${Math.floor(secsLeft / 60)}:${String(secsLeft % 60).padStart(2, "0")}`
+          : `${secsLeft}s`}
+      </span>
     </span>
   );
 }
@@ -215,6 +222,9 @@ function ActiveGameCard({
     serverChoice: string | null;
     choice: string;
   } | null>(null);
+  const [optimisticReadyKey, setOptimisticReadyKey] = useState<string | null>(
+    null
+  );
   const [voteError, setVoteError] = useState("");
 
   const showPrivateCard = holding || pinned;
@@ -313,18 +323,26 @@ function ActiveGameCard({
   ]);
 
   async function submitChoice(choice: string, withHaptic = false) {
+    const isReadyNext = choice === "round:ready_next";
+    const isForceAction =
+      choice === "round:force_reveal" || choice === "mafia:force_advance";
     if (
       activeGame.isRevealed &&
+      !isReadyNext &&
       !isCharadesZeroHost &&
       !isMafiaZeroHost
     ) {
       return;
     }
-    setOptimisticVote({
-      roundKey,
-      serverChoice: activeGame.myChoice,
-      choice,
-    });
+    if (isReadyNext) {
+      setOptimisticReadyKey(roundKey);
+    } else if (!isForceAction) {
+      setOptimisticVote({
+        roundKey,
+        serverChoice: activeGame.myChoice,
+        choice,
+      });
+    }
     setVoteError("");
     if (withHaptic) navigator.vibrate?.(15);
     setSubmitting(true);
@@ -336,13 +354,21 @@ function ActiveGameCard({
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        setOptimisticVote(null);
+        if (isReadyNext) {
+          setOptimisticReadyKey(null);
+        } else if (!isForceAction) {
+          setOptimisticVote(null);
+        }
         setVoteError(json.error ?? "Could not save your move. Try again.");
         return;
       }
       await onRefresh();
     } catch {
-      setOptimisticVote(null);
+      if (isReadyNext) {
+        setOptimisticReadyKey(null);
+      } else if (!isForceAction) {
+        setOptimisticVote(null);
+      }
       setVoteError("Network error while saving your move.");
     } finally {
       setSubmitting(false);
@@ -355,10 +381,10 @@ function ActiveGameCard({
     ? CHARADES_TURN_SECONDS
     : isMafiaZeroHost
     ? activeGame.mafiaState?.phase === "peek"
-      ? 15
+      ? MAFIA_PEEK_SECONDS
       : activeGame.mafiaState?.phase === "night"
-      ? 25
-      : 90
+      ? MAFIA_NIGHT_SECONDS
+      : MAFIA_DAY_VOTE_SECONDS
     : getVoteDurationSeconds(game.slug);
 
   // Unpopular Opinions minority/deadlock calculation
@@ -742,6 +768,9 @@ function ActiveGameCard({
       {/* 1b. Who Dropped This Track? (with Spotify 30s Embed Preview) */}
       {game.slug === "who_dropped_track" && (
         <div className="space-y-3">
+          <p className="text-[11px] font-medium text-[#4B5563] bg-[#FBF7EE] border border-amber-200/80 rounded-lg px-3 py-1.5 text-center">
+            Only the Bluetooth speaker phone taps Play — everyone else listen &amp; vote!
+          </p>
           {activeGame.currentTrack?.spotifyTrackId ? (
             <iframe
               title={`${activeGame.currentTrack.title} preview`}
@@ -958,6 +987,14 @@ function ActiveGameCard({
 
           {!activeGame.isRevealed ? (
             <div className="space-y-2">
+              {activeGame.isSpotlightMe &&
+                !activeGame.speakerLieLocked &&
+                activeGame.totalResponses >=
+                  Math.max(1, Math.ceil(activeGame.eligibleVoters / 2)) && (
+                  <p className="rounded-xl bg-amber-100 border border-amber-300 px-3 py-2 text-xs font-bold text-amber-900 text-center animate-pulse">
+                    The crew is waiting — tap your secret LIE now!
+                  </p>
+                )}
               {!activeGame.isSpotlightMe && (
                 <p className="text-[11px] font-medium text-[#6B7280]">
                   {activeGame.speakerLieLocked
@@ -1150,6 +1187,14 @@ function ActiveGameCard({
                         : "Tap who you suspect (decoy vote so nobody spots roles!)."}
                     </p>
                   </div>
+                  {activeGame.mafiaState.partnerNightHint && (
+                    <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-800">
+                      Partner whisper:{" "}
+                      {activeGame.mafiaState.partnerNightHint.partnerName}{" "}
+                      targeted{" "}
+                      {activeGame.mafiaState.partnerNightHint.targetName}
+                    </div>
+                  )}
                   {activeGame.mafiaState.isAlive &&
                     (activeGame.mafiaState.myActionSubmitted ? (
                       <p className="text-xs font-semibold text-emerald-700 text-center py-2">
@@ -1212,10 +1257,7 @@ function ActiveGameCard({
                             (p) =>
                               activeGame.mafiaState?.aliveGuestIds.includes(
                                 p.id
-                              ) &&
-                              ((activeGame.mySecretRole !== "Mafia" &&
-                                activeGame.mySecretRole !== "Detective") ||
-                                p.id !== data.self.id)
+                              ) && p.id !== data.self.id
                           )
                           .map((person) => (
                             <motion.button
@@ -1256,6 +1298,38 @@ function ActiveGameCard({
                   </p>
                 </div>
               )}
+
+              {activeGame.mafiaState.phase !== "game_over" &&
+                ((activeGame.mafiaState.waitingOnNames?.length ?? 0) > 0 ||
+                  (activeGame.mafiaState.submittedCount >=
+                    Math.ceil(activeGame.mafiaState.totalNeeded * 0.7) &&
+                    activeGame.mafiaState.submittedCount <
+                      activeGame.mafiaState.totalNeeded)) && (
+                  <div className="pt-1 flex flex-col items-center gap-1.5">
+                    {activeGame.mafiaState.waitingOnNames &&
+                      activeGame.mafiaState.waitingOnNames.length > 0 && (
+                        <p className="text-[11px] font-medium text-[#6B7280] text-center">
+                          Waiting on:{" "}
+                          {activeGame.mafiaState.waitingOnNames.join(", ")}
+                        </p>
+                      )}
+                    {activeGame.mafiaState.submittedCount >=
+                      Math.ceil(activeGame.mafiaState.totalNeeded * 0.7) &&
+                      activeGame.mafiaState.submittedCount <
+                        activeGame.mafiaState.totalNeeded && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() =>
+                            void submitChoice("mafia:force_advance", true)
+                          }
+                          className="text-[11px] font-semibold text-[#4B5563] underline hover:text-[#0E2A1F] cursor-pointer"
+                        >
+                          Continue (someone AFK?)
+                        </button>
+                      )}
+                  </div>
+                )}
 
               {activeGame.mafiaState.eliminated.length > 0 && (
                 <div className="rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] p-3 space-y-1">
@@ -1489,20 +1563,68 @@ function ActiveGameCard({
         <CruiseDeckCard prompts={game.prompts} />
       )}
 
-      {/* Auto-Pilot Countdown Pill */}
+      {/* Social Nudge + AFK Force Reveal (Voting Games Pre-Reveal) */}
+      {isVotingGame &&
+        !isImpostorLastShot &&
+        !activeGame.isRevealed &&
+        ((activeGame.waitingOnNames?.length ?? 0) > 0 ||
+          activeGame.canForceReveal) && (
+          <div className="pt-1 flex flex-col items-center gap-1.5">
+            {activeGame.waitingOnNames &&
+              activeGame.waitingOnNames.length > 0 && (
+                <p className="text-[11px] font-medium text-[#6B7280] text-center">
+                  Waiting on: {activeGame.waitingOnNames.join(", ")}
+                </p>
+              )}
+            {activeGame.canForceReveal && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void submitChoice("round:force_reveal", true)}
+                className="text-[11px] font-semibold text-[#4B5563] underline hover:text-[#0E2A1F] cursor-pointer"
+              >
+                Reveal Now (someone AFK?)
+              </button>
+            )}
+          </div>
+        )}
+
+      {/* Post-Reveal Footer: Majority Ready Button (talking games) or Countdown Pill (Trivia) */}
       {isVotingGame &&
         !isImpostorLastShot &&
         activeGame.isRevealed &&
-        activeGame.autoPilot &&
-        activeGame.autoAdvanceAt &&
-        remainingMs !== null && (
-          <div className="pt-1 flex justify-center">
-            <span className="inline-flex items-center gap-2 rounded-full bg-[#F7F5F0] border border-[#E7E3DA] px-4 py-2 text-xs font-medium text-[#4B5563] tabular-nums">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Next round in {Math.max(1, Math.ceil(remainingMs / 1000))}s...
-            </span>
-          </div>
-        )}
+        (activeGame.nextRoundReadyNeeded !== undefined ? (
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.97 }}
+            disabled={
+              submitting ||
+              Boolean(activeGame.myReadyForNext) ||
+              optimisticReadyKey === roundKey
+            }
+            onClick={() => void submitChoice("round:ready_next", true)}
+            className={`w-full h-11 rounded-xl text-xs font-bold cursor-pointer transition ${
+              activeGame.myReadyForNext || optimisticReadyKey === roundKey
+                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                : "bg-[#0E2A1F] text-white"
+            }`}
+          >
+            {activeGame.myReadyForNext || optimisticReadyKey === roundKey
+              ? `Ready ✓ (${activeGame.nextRoundReadyCount ?? 0} / ${activeGame.nextRoundReadyNeeded})`
+              : `Ready for Next Round (${activeGame.nextRoundReadyCount ?? 0} / ${activeGame.nextRoundReadyNeeded})`}
+          </motion.button>
+        ) : (
+          activeGame.autoPilot &&
+          activeGame.autoAdvanceAt &&
+          remainingMs !== null && (
+            <div className="pt-1 flex justify-center">
+              <span className="inline-flex items-center gap-2 rounded-full bg-[#F7F5F0] border border-[#E7E3DA] px-4 py-2 text-xs font-medium text-[#4B5563] tabular-nums">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Next round in {Math.max(1, Math.ceil(remainingMs / 1000))}s...
+              </span>
+            </div>
+          )
+        ))}
     </motion.div>
   );
 }
