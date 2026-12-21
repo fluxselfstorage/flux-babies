@@ -260,6 +260,12 @@ export function LiveControlPanel({
         </div>
       </section>
 
+      {/* Collapsed Pre-Event Setup (Already Configured) */}
+      <details className="rounded-xl bg-white border border-[#E7E3DA] p-4">
+        <summary className="text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+          Event Setup (Already Configured — Stage Copy, Phones Down, Dress Code, OPay &amp; Checklist)
+        </summary>
+        <div className="space-y-5 pt-4">
       {/* Phones Down Message + Stage Copy (2-column grid on desktop) */}
       <div className="grid lg:grid-cols-2 gap-5">
         <section className={`${CARD_CLS} space-y-4`}>
@@ -726,6 +732,8 @@ export function LiveControlPanel({
           )}
         </div>
       </section>
+        </div>
+      </details>
     </div>
   );
 }

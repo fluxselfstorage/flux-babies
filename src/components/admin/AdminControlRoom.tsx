@@ -8,7 +8,6 @@ import {
   Gamepad2,
   LayoutDashboard,
   LogOut,
-  Music,
   RotateCcw,
   Shuffle,
   Users,
@@ -24,8 +23,8 @@ import { PlaylistModPanel } from "@/components/admin/PlaylistModPanel";
 import { GamesRunnerPanel } from "@/components/admin/GamesRunnerPanel";
 import { PollsAwardsPanel } from "@/components/admin/PollsAwardsPanel";
 
-type HostTab = "overview" | "guests" | "teams" | "games" | "playlist";
-type GamesSubTab = "runner" | "surprises" | "polls";
+type HostTab = "control" | "guests" | "teams" | "games";
+type GamesSubTab = "runner" | "awards" | "playlist";
 
 export function AdminControlRoom({
   initialData,
@@ -42,13 +41,10 @@ export function AdminControlRoom({
     },
   });
 
-  const [tab, setTab] = useState<HostTab>("overview");
+  const [tab, setTab] = useState<HostTab>("control");
   const [gamesSubTab, setGamesSubTab] = useState<GamesSubTab>("runner");
   const [resetEpoch, setResetEpoch] = useState(0);
 
-  const pendingSongsCount = data.songs.filter(
-    (s) => s.status === "pending"
-  ).length;
   const checkedInCount = data.guests.filter((g) => Boolean(g.checkedInAt)).length;
 
   async function handleLogout() {
@@ -67,24 +63,17 @@ export function AdminControlRoom({
     key: HostTab;
     label: string;
     icon: typeof LayoutDashboard;
-    badge?: number;
   }> = [
-    { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "guests", label: "Guests", icon: Users },
+    { key: "control", label: "Control", icon: LayoutDashboard },
+    { key: "guests", label: "Guests & QR", icon: Users },
     { key: "teams", label: "Teams & Pairs", icon: Shuffle },
-    { key: "games", label: "Games & Polls", icon: Gamepad2 },
-    {
-      key: "playlist",
-      label: "Playlist",
-      icon: Music,
-      badge: pendingSongsCount || undefined,
-    },
+    { key: "games", label: "Games & Scores", icon: Gamepad2 },
   ];
 
   return (
-    <div className="min-h-screen bg-[#F4F5F6] text-neutral-900">
+    <div className="min-h-screen bg-[#F7F5F0] text-neutral-900">
       {/* Calm Sticky Host Header */}
-      <header className="sticky top-0 z-30 bg-white border-b border-neutral-200 no-print">
+      <header className="sticky top-0 z-30 bg-[#FFFEFA]/95 backdrop-blur-sm border-b border-[#E7E3DA] no-print">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 pt-3.5 pb-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <h1 className="font-display text-lg font-bold tracking-tight text-neutral-900">
@@ -134,7 +123,7 @@ export function AdminControlRoom({
           </div>
         </div>
 
-        {/* 5 Clean Navigation Tabs */}
+        {/* 4 Streamlined Top-Level Tabs */}
         <div className="mx-auto max-w-5xl px-4 sm:px-6 flex gap-1 overflow-x-auto no-scrollbar">
           {tabs.map((t) => {
             const Icon = t.icon;
@@ -152,11 +141,6 @@ export function AdminControlRoom({
               >
                 <Icon className="h-4 w-4" />
                 {t.label}
-                {t.badge !== undefined && (
-                  <span className="rounded-full bg-[#0E2A1F] text-white px-1.5 py-0.5 text-[10px] font-semibold leading-none">
-                    {t.badge}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -164,12 +148,22 @@ export function AdminControlRoom({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 sm:px-6 py-6">
-        {tab === "overview" && (
-          <LiveControlPanel
-            key={resetEpoch}
-            data={data}
-            onRefresh={refresh}
-          />
+        {tab === "control" && (
+          <div className="space-y-5">
+            <LiveControlPanel
+              key={resetEpoch}
+              data={data}
+              onRefresh={refresh}
+            />
+            <details className="rounded-xl bg-white border border-[#E7E3DA] p-4">
+              <summary className="text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+                Optional Extras · Surprise Drops
+              </summary>
+              <div className="pt-4">
+                <SurprisePanel data={data} onRefresh={refresh} />
+              </div>
+            </details>
+          </div>
         )}
 
         {tab === "guests" && <GuestsQrPanel data={data} onRefresh={refresh} />}
@@ -178,12 +172,12 @@ export function AdminControlRoom({
 
         {tab === "games" && (
           <div className="space-y-5">
-            <div className="inline-flex rounded-xl bg-white border border-neutral-200 p-1 gap-1">
+            <div className="inline-flex rounded-xl bg-white border border-[#E7E3DA] p-1 gap-1">
               {(
                 [
                   { key: "runner", label: "Game Runner" },
-                  { key: "surprises", label: "Surprise Drop" },
-                  { key: "polls", label: "Polls & Awards" },
+                  { key: "awards", label: "Scores & Awards" },
+                  { key: "playlist", label: "Playlist" },
                 ] as const
               ).map((sub) => (
                 <button
@@ -204,17 +198,13 @@ export function AdminControlRoom({
             {gamesSubTab === "runner" && (
               <GamesRunnerPanel data={data} onRefresh={refresh} />
             )}
-            {gamesSubTab === "surprises" && (
-              <SurprisePanel data={data} onRefresh={refresh} />
-            )}
-            {gamesSubTab === "polls" && (
+            {gamesSubTab === "awards" && (
               <PollsAwardsPanel data={data} onRefresh={refresh} />
             )}
+            {gamesSubTab === "playlist" && (
+              <PlaylistModPanel data={data} onRefresh={refresh} />
+            )}
           </div>
-        )}
-
-        {tab === "playlist" && (
-          <PlaylistModPanel data={data} onRefresh={refresh} />
         )}
       </main>
     </div>

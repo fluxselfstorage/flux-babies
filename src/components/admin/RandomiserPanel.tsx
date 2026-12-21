@@ -442,7 +442,12 @@ export function RandomiserPanel({
         )}
       </section>
 
-      {/* 3. Secret Missions & Aliases */}
+      {/* 3. Secret Missions & Aliases (Collapsed to avoid accidental spoilers) */}
+      <details className="rounded-xl bg-white border border-[#E7E3DA] p-4">
+        <summary className="text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+          Advanced Pools &amp; History (Hidden to avoid spoiling Secret Missions)
+        </summary>
+        <div className="pt-4">
       <section className={`${CARD_CLS} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -644,6 +649,8 @@ export function RandomiserPanel({
           </div>
         </div>
       </section>
+        </div>
+      </details>
     </div>
   );
 }

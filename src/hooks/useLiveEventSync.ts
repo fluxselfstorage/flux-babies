@@ -12,6 +12,8 @@ interface UseLiveEventSyncOptions<T> {
   onUnauthorized?: () => void;
 }
 
+const REALTIME_DEBOUNCE_MS = 160;
+
 export function useLiveEventSync<T>({
   endpoint,
   initialData,
@@ -26,6 +28,13 @@ export function useLiveEventSync<T>({
     new Date().toISOString()
   );
   const inFlightRef = useRef(false);
+  const pendingRef = useRef(false);
+  const debounceTimerRef = useRef<number | null>(null);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+
+  useEffect(() => {
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [onUnauthorized]);
 
   // Persist fresh SSR or synced snapshots to localStorage for patchy park signal
   useEffect(() => {
@@ -40,46 +49,64 @@ export function useLiveEventSync<T>({
   }, [cacheKey, data]);
 
   const refresh = useCallback(async () => {
-    if (inFlightRef.current) return;
+    if (inFlightRef.current) {
+      pendingRef.current = true;
+      return;
+    }
     inFlightRef.current = true;
     setIsSyncing(true);
     try {
-      const res = await fetch(endpoint, { cache: "no-store" });
-      if (res.status === 401) {
-        onUnauthorized?.();
-        return;
-      }
-      if (res.ok) {
-        const json = (await res.json()) as T;
-        setData(json);
-        setLastSyncedAt(new Date().toISOString());
-        setIsOnline(true);
-        setIsUsingCache(false);
-      }
-    } catch {
-      setIsOnline(false);
-      try {
-        const raw = localStorage.getItem(cacheKey);
-        if (raw) {
-          const parsed = JSON.parse(raw) as { data: T; savedAt: string };
-          if (parsed?.data) {
-            setData(parsed.data);
-            setIsUsingCache(true);
+      do {
+        pendingRef.current = false;
+        try {
+          const res = await fetch(endpoint, { cache: "no-store" });
+          if (res.status === 401) {
+            onUnauthorizedRef.current?.();
+            return;
+          }
+          if (res.ok) {
+            const json = (await res.json()) as T;
+            setData(json);
+            setLastSyncedAt(new Date().toISOString());
+            setIsOnline(true);
+            setIsUsingCache(false);
+          }
+        } catch {
+          setIsOnline(false);
+          try {
+            const raw = localStorage.getItem(cacheKey);
+            if (raw) {
+              const parsed = JSON.parse(raw) as { data: T; savedAt: string };
+              if (parsed?.data) {
+                setData(parsed.data);
+                setIsUsingCache(true);
+              }
+            }
+          } catch {
+            // Ignore parse error
           }
         }
-      } catch {
-        // Ignore parse error
-      }
+      } while (pendingRef.current);
     } finally {
       inFlightRef.current = false;
       setIsSyncing(false);
     }
-  }, [cacheKey, endpoint, onUnauthorized]);
+  }, [cacheKey, endpoint]);
+
+  const scheduleRefresh = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      void refresh();
+    }, REALTIME_DEBOUNCE_MS);
+  }, [refresh]);
 
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      void refresh();
+      scheduleRefresh();
     };
     const handleOffline = () => {
       setIsOnline(false);
@@ -87,11 +114,11 @@ export function useLiveEventSync<T>({
     };
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        void refresh();
+        scheduleRefresh();
       }
     };
     const handleFocus = () => {
-      void refresh();
+      scheduleRefresh();
     };
 
     window.addEventListener("online", handleOnline);
@@ -106,81 +133,23 @@ export function useLiveEventSync<T>({
       if (supabase) {
         const channel = supabase
           .channel(`flux-live-${endpoint}`)
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "events" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "event_stages" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "announcements" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "teams" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "team_members" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "pairing_rounds" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "pairing_members" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "surprises" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "song_submissions" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "song_votes" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "park_quotes" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "game_scores" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "polls" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "poll_options" },
-            () => void refresh()
-          )
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "awards" },
-            () => void refresh()
-          )
+          .on("postgres_changes", { event: "*", schema: "public", table: "events" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "event_stages" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "event_guests" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "announcements" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "teams" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "team_members" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "pairing_rounds" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "pairing_members" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "surprises" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "song_submissions" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "song_votes" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "park_quotes" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "game_sessions" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "game_scores" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "polls" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "poll_options" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "awards" }, scheduleRefresh)
           .subscribe();
 
         cleanupRealtime = () => {
@@ -189,9 +158,7 @@ export function useLiveEventSync<T>({
       }
     } else {
       const es = new EventSource("/api/events/stream");
-      const onUpdate = () => {
-        void refresh();
-      };
+      const onUpdate = () => scheduleRefresh();
       es.addEventListener("update", onUpdate);
       es.onerror = () => {
         // Browser auto-reconnects EventSource; visibilitychange handles wakeups
@@ -203,13 +170,24 @@ export function useLiveEventSync<T>({
     }
 
     return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", handleFocus);
       cleanupRealtime?.();
     };
-  }, [endpoint, refresh]);
+  }, [endpoint, scheduleRefresh]);
 
-  return { data, isSyncing, isOnline, isUsingCache, lastSyncedAt, refresh };
+  return {
+    data,
+    setData,
+    isSyncing,
+    isOnline,
+    isUsingCache,
+    lastSyncedAt,
+    refresh,
+  };
 }

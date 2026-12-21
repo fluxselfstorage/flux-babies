@@ -520,6 +520,183 @@ export class SupabaseRepository implements EventRepository {
       .eq("id", eventId);
   }
 
+  private async loadTeamsForEvent(
+    eventId: string,
+    guests: GuestRecord[]
+  ): Promise<TeamWithMembersDTO[]> {
+    const [teamsRes, tmRes] = await Promise.all([
+      this.db.from("teams").select("*").eq("event_id", eventId),
+      this.db.from("team_members").select("*").eq("event_id", eventId),
+    ]);
+    const teamsRaw = (teamsRes.data ?? []).map(mapTeam);
+    const teamMembersRaw = (tmRes.data ?? []).map(mapTeamMember);
+    const guestsById = new Map(guests.map((g) => [g.id, g]));
+    return [...teamsRaw]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((team) => ({
+        id: team.id,
+        name: team.name,
+        color: team.color,
+        isRevealed: team.isRevealed,
+        sortOrder: team.sortOrder,
+        members: teamMembersRaw
+          .filter((m) => m.teamId === team.id)
+          .map((m) => {
+            const g = guestsById.get(m.guestId);
+            return {
+              guestId: m.guestId,
+              displayName: g?.displayName ?? "Guest",
+              nickname: g?.nickname ?? "",
+              isLocked: m.isLocked,
+            };
+          }),
+      }));
+  }
+
+  private async loadGuestBundle() {
+    const event = await this.getPrimaryEvent();
+    const [
+      stagesRes,
+      guestsRes,
+      annRes,
+      teamsRes,
+      tmRes,
+      roundsRes,
+      pmRes,
+      surpRes,
+      songsRes,
+      quotesRes,
+      gamesRes,
+      sessionsRes,
+      scoresRes,
+      pollsRes,
+      pollOptsRes,
+      pollVotesRes,
+      awardsRes,
+      awardVotesRes,
+    ] = await Promise.all([
+      this.db.from("event_stages").select("*").eq("event_id", event.id),
+      this.db.from("event_guests").select("*").eq("event_id", event.id),
+      this.db.from("announcements").select("*").eq("event_id", event.id),
+      this.db.from("teams").select("*").eq("event_id", event.id),
+      this.db.from("team_members").select("*").eq("event_id", event.id),
+      this.db.from("pairing_rounds").select("*").eq("event_id", event.id),
+      this.db.from("pairing_members").select("*").eq("event_id", event.id),
+      this.db.from("surprises").select("*").eq("event_id", event.id),
+      this.db.from("song_submissions").select("*").eq("event_id", event.id),
+      this.db.from("park_quotes").select("*").eq("event_id", event.id),
+      this.db.from("games").select("*").eq("event_id", event.id),
+      this.db.from("game_sessions").select("*").eq("event_id", event.id),
+      this.db.from("game_scores").select("*").eq("event_id", event.id),
+      this.db.from("polls").select("*").eq("event_id", event.id),
+      this.db.from("poll_options").select("*").eq("event_id", event.id),
+      this.db.from("votes").select("*").eq("event_id", event.id),
+      this.db.from("awards").select("*").eq("event_id", event.id),
+      this.db.from("award_votes").select("*").eq("event_id", event.id),
+    ]);
+
+    const stages = (stagesRes.data ?? []).map(mapStage);
+    const guests = (guestsRes.data ?? []).map(mapGuest);
+    const announcements = (annRes.data ?? []).map(mapAnnouncement);
+    const teamsRaw = (teamsRes.data ?? []).map(mapTeam);
+    const teamMembersRaw = (tmRes.data ?? []).map(mapTeamMember);
+    const roundsRaw = (roundsRes.data ?? []).map(mapPairingRound);
+    const pairingMembersRaw = (pmRes.data ?? []).map(mapPairingMember);
+    const surprises = (surpRes.data ?? []).map(mapSurprise);
+    const songs = (songsRes.data ?? []).map(mapSong);
+    const parkQuotes = (quotesRes.data ?? []).map(mapParkQuote);
+    const games = (gamesRes.data ?? []).map(mapGame);
+    const gameSessions = (sessionsRes.data ?? []).map(mapGameSession);
+    const gameScores = (scoresRes.data ?? []).map(mapGameScore);
+    const polls = (pollsRes.data ?? []).map(mapPoll);
+    const pollOptions = (pollOptsRes.data ?? []).map(mapPollOption);
+    const pollVotes = (pollVotesRes.data ?? []).map(mapPollVote);
+    const awards = (awardsRes.data ?? []).map(mapAward);
+    const awardVotes = (awardVotesRes.data ?? []).map(mapAwardVote);
+
+    const guestsById = new Map(guests.map((g) => [g.id, g]));
+    const teams: TeamWithMembersDTO[] = [...teamsRaw]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((team) => ({
+        id: team.id,
+        name: team.name,
+        color: team.color,
+        isRevealed: team.isRevealed,
+        sortOrder: team.sortOrder,
+        members: teamMembersRaw
+          .filter((m) => m.teamId === team.id)
+          .map((m) => {
+            const g = guestsById.get(m.guestId);
+            return {
+              guestId: m.guestId,
+              displayName: g?.displayName ?? "Guest",
+              nickname: g?.nickname ?? "",
+              isLocked: m.isLocked,
+            };
+          }),
+      }));
+
+    const pairingRounds: PairingRoundDTO[] = [...roundsRaw]
+      .sort((a, b) => b.roundNumber - a.roundNumber)
+      .map((round) => {
+        const members = pairingMembersRaw.filter((m) => m.roundId === round.id);
+        const groupMap = new Map<
+          number,
+          Array<{
+            guestId: string;
+            displayName: string;
+            nickname: string;
+            isLocked: boolean;
+          }>
+        >();
+        for (const m of members) {
+          const g = guestsById.get(m.guestId);
+          const list = groupMap.get(m.groupIndex) ?? [];
+          list.push({
+            guestId: m.guestId,
+            displayName: g?.displayName ?? "Guest",
+            nickname: g?.nickname ?? "",
+            isLocked: m.isLocked,
+          });
+          groupMap.set(m.groupIndex, list);
+        }
+        return {
+          id: round.id,
+          roundNumber: round.roundNumber,
+          label: round.label,
+          groupSize: round.groupSize,
+          isRevealed: round.isRevealed,
+          createdAt: round.createdAt,
+          groups: [...groupMap.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([groupIndex, gMembers]) => ({
+              groupIndex,
+              members: gMembers,
+            })),
+        };
+      });
+
+    return {
+      event,
+      stages,
+      guests,
+      announcements,
+      teams,
+      pairingRounds,
+      surprises,
+      songs,
+      parkQuotes,
+      games,
+      gameSessions,
+      gameScores,
+      polls,
+      pollOptions,
+      pollVotes,
+      awards,
+      awardVotes,
+    };
+  }
+
   private async loadFullBundle() {
     const event = await this.getPrimaryEvent();
     const [
@@ -961,7 +1138,7 @@ export class SupabaseRepository implements EventRepository {
   }
 
   async getGuestDashboard(guestId: string): Promise<GuestDashboardDTO | null> {
-    const bundle = await this.loadFullBundle();
+    const bundle = await this.loadGuestBundle();
     const guest = bundle.guests.find((g) => g.id === guestId);
     if (!guest) return null;
 
@@ -976,7 +1153,6 @@ export class SupabaseRepository implements EventRepository {
       pairingRounds: bundle.pairingRounds,
       surprises: bundle.surprises,
       songs: bundle.songs,
-      songVotes: bundle.songVotes,
       parkQuotes: bundle.parkQuotes,
       games: bundle.games,
       gameSessions: bundle.gameSessions,
@@ -2238,20 +2414,40 @@ export class SupabaseRepository implements EventRepository {
     guestId: string,
     choice: string
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-    const bundle = await this.loadFullBundle();
-    const eventId = bundle.event.id;
-    const guest = bundle.guests.find((g) => g.id === guestId);
+    const event = await this.getPrimaryEvent();
+    const eventId = event.id;
+    const [sessionRes, guestsRes] = await Promise.all([
+      this.db
+        .from("game_sessions")
+        .select("*")
+        .eq("event_id", eventId)
+        .eq("status", "active")
+        .maybeSingle(),
+      this.db.from("event_guests").select("*").eq("event_id", eventId),
+    ]);
+    if (!sessionRes.data) {
+      return { ok: false, error: "No active game round right now.", status: 404 };
+    }
+    const guests = (guestsRes.data ?? []).map(mapGuest);
+    const guest = guests.find((g) => g.id === guestId);
     if (!guest) {
       return { ok: false, error: "Guest record not found.", status: 404 };
     }
-    const session = bundle.gameSessions.find((s) => s.status === "active");
-    if (!session) {
-      return { ok: false, error: "No active game round right now.", status: 404 };
-    }
-    const game = bundle.games.find((g) => g.id === session.gameId);
-    if (!game) {
+    const session = mapGameSession(sessionRes.data);
+    const { data: gameRow } = await this.db
+      .from("games")
+      .select("*")
+      .eq("id", session.gameId)
+      .maybeSingle();
+    if (!gameRow) {
       return { ok: false, error: "Game not found.", status: 404 };
     }
+    const game = mapGame(gameRow);
+    const teams =
+      game.slug === "charades" || game.slug === "lagos_trivia"
+        ? await this.loadTeamsForEvent(eventId, guests)
+        : [];
+    const bundle = { event, guests, teams };
 
     const insertAwards = async (
       awards: Array<{ guestId?: string | null; teamId?: string | null; points: number; note: string }>
@@ -2564,27 +2760,52 @@ export class SupabaseRepository implements EventRepository {
     | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
     | { ok: false; error: string; status: number }
   > {
-    const bundle = await this.loadFullBundle();
-    const eventId = bundle.event.id;
-    const guest = bundle.guests.find((g) => g.id === guestId);
+    const event = await this.getPrimaryEvent();
+    const eventId = event.id;
+    const [sessionRes, guestsRes] = await Promise.all([
+      this.db
+        .from("game_sessions")
+        .select("*")
+        .eq("event_id", eventId)
+        .eq("status", "active")
+        .maybeSingle(),
+      this.db.from("event_guests").select("*").eq("event_id", eventId),
+    ]);
+    const guests = (guestsRes.data ?? []).map(mapGuest);
+    const guest = guests.find((g) => g.id === guestId);
     if (!guest) {
       return { ok: false, error: "Guest record not found.", status: 404 };
     }
-
-    const session = bundle.gameSessions.find((s) => s.status === "active");
-    if (!session) {
+    if (!sessionRes.data) {
       return { ok: false, error: "No active game round right now.", status: 404 };
     }
-
+    const session = mapGameSession(sessionRes.data);
     const currentRoundNumber = session.roundState.roundNumber ?? 1;
     if (session.id !== input.sessionId || currentRoundNumber !== input.roundNumber) {
       return { ok: true, noop: true };
     }
-
-    const game = bundle.games.find((g) => g.id === session.gameId);
-    if (!game) {
+    const { data: gameRow } = await this.db
+      .from("games")
+      .select("*")
+      .eq("id", session.gameId)
+      .maybeSingle();
+    if (!gameRow) {
       return { ok: false, error: "Game not found.", status: 404 };
     }
+    const game = mapGame(gameRow);
+    const [teams, songs] = await Promise.all([
+      game.slug === "charades" || game.slug === "lagos_trivia"
+        ? this.loadTeamsForEvent(eventId, guests)
+        : Promise.resolve([]),
+      game.slug === "who_dropped_track" && input.phase === "revealed"
+        ? this.db
+            .from("song_submissions")
+            .select("*")
+            .eq("event_id", eventId)
+            .then((r) => (r.data ?? []).map(mapSong))
+        : Promise.resolve([]),
+    ]);
+    const bundle = { event, guests, teams, songs };
 
     const insertAwards = async (
       awards: Array<{ guestId?: string | null; teamId?: string | null; points: number; note: string }>

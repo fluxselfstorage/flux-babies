@@ -836,7 +836,7 @@ function ActiveGameCard({
               letter === "A"
                 ? activeGame.currentPrompt?.optionA ?? "Option A"
                 : activeGame.currentPrompt?.optionB ?? "Option B";
-            const selected = activeGame.myChoice === letter;
+            const selected = selectedChoice === letter;
             const row = activeGame.tally?.find((t) => t.key === letter);
             const pct =
               activeGame.isRevealed && activeGame.totalResponses > 0 && row
@@ -1479,6 +1479,103 @@ function ActiveGameCard({
   );
 }
 
+function LiveStandingsCard({
+  leaderboard,
+}: {
+  leaderboard: GuestDashboardDTO["leaderboard"];
+}) {
+  const [mode, setMode] = useState<"teams" | "solo">(
+    leaderboard.teams.length > 0 ? "teams" : "solo"
+  );
+
+  return (
+    <div className="rounded-2xl bg-white border border-[#E7E3DA] overflow-hidden">
+      <div className="px-4 py-3 border-b border-[#F3F0EA] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Trophy className="h-4 w-4 text-amber-600" />
+          <span className="text-xs font-semibold text-[#111827]">
+            Live Standings
+          </span>
+        </div>
+        {leaderboard.teams.length > 0 && leaderboard.individuals.length > 0 && (
+          <div className="flex rounded-lg bg-[#F7F5F0] p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setMode("teams")}
+              className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
+                mode === "teams"
+                  ? "bg-[#0E2A1F] text-white"
+                  : "text-[#6B7280]"
+              }`}
+            >
+              Teams
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("solo")}
+              className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
+                mode === "solo"
+                  ? "bg-[#0E2A1F] text-white"
+                  : "text-[#6B7280]"
+              }`}
+            >
+              Top 3
+            </button>
+          </div>
+        )}
+      </div>
+
+      {mode === "teams" && leaderboard.teams.length > 0 ? (
+        <div className="divide-y divide-[#F3F0EA]">
+          {leaderboard.teams.map((t, idx) => (
+            <div
+              key={t.teamId}
+              className="px-4 py-2.5 flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="font-mono text-xs font-semibold text-[#9CA3AF]">
+                  #{idx + 1}
+                </span>
+                <span
+                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: t.color }}
+                />
+                <span className="text-sm font-semibold text-[#111827] truncate">
+                  {t.name}
+                </span>
+              </div>
+              <span className="font-mono text-sm font-bold text-[#0E2A1F] tabular-nums">
+                {t.points} pts
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="divide-y divide-[#F3F0EA]">
+          {leaderboard.individuals.slice(0, 3).map((p, idx) => (
+            <div
+              key={p.guestId}
+              className="px-4 py-2.5 flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="font-mono text-xs font-semibold text-[#9CA3AF]">
+                  #{idx + 1}
+                </span>
+                <span className="text-sm font-medium text-[#111827] truncate">
+                  {p.displayName}
+                </span>
+              </div>
+              <span className="font-mono text-sm font-bold text-[#0E2A1F] tabular-nums">
+                {p.points} pts
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function GamesTab({
   data,
   onToggleMission,
@@ -1535,6 +1632,14 @@ export function GamesTab({
           onRefresh={onRefresh}
         />
       )}
+
+      {/* Compact Live Standings (Team & Top 3 Solo) */}
+      {data.leaderboard.visible &&
+        data.event.activeStageKey !== "before_arrival" &&
+        (data.leaderboard.teams.length > 0 ||
+          data.leaderboard.individuals.length > 0) && (
+          <LiveStandingsCard leaderboard={data.leaderboard} />
+        )}
 
       {data.polls.map((poll) => (
         <LivePollCard key={poll.id} poll={poll} onRefresh={onRefresh} />

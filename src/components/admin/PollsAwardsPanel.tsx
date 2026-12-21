@@ -90,8 +90,13 @@ export function PollsAwardsPanel({
   }
 
   return (
-    <div className="space-y-5">
-      {/* 1. Live Polls */}
+    <div className="flex flex-col gap-5">
+      {/* 1. Live Polls (Collapsed by default at the bottom so Scores & Awards stay front-and-center) */}
+      <details className="order-last rounded-xl bg-white border border-[#E7E3DA] p-4">
+        <summary className="text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+          Optional · Custom Live Polls ({data.polls.length})
+        </summary>
+        <div className="pt-4">
       <section className={`${CARD_CLS} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -297,6 +302,8 @@ export function PollsAwardsPanel({
           </div>
         )}
       </section>
+        </div>
+      </details>
 
       {/* 2. Leaderboard & Manual Scoring */}
       <section className={`${CARD_CLS} space-y-4`}>

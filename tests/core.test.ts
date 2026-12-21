@@ -1448,3 +1448,40 @@ test("Zero-Host Trivia awards +10 team points strictly to the correct team", () 
     { teamId: "team-a", guestId: null, points: 10, note: "Trivia correct answer" },
   ]);
 });
+
+test("buildLeaderboardDTO aggregates Zero-Host team and solo game scores cleanly", () => {
+  const seed = createDemoSeedState();
+  const [g1, g2, g3] = seed.guests;
+  const teams = [
+    { id: "team-a", name: "Team Agbado", color: "#143B2B", isRevealed: true, sortOrder: 0, members: [] },
+    { id: "team-b", name: "Team Palm Wine", color: "#2B593F", isRevealed: true, sortOrder: 1, members: [] },
+  ];
+  const scores = [
+    // Charades + Trivia team points
+    { id: "s1", eventId: seed.event.id, sessionId: null, teamId: "team-a", guestId: null, points: 10, note: "Charades", createdAt: "" },
+    { id: "s2", eventId: seed.event.id, sessionId: null, teamId: "team-a", guestId: null, points: 10, note: "Trivia", createdAt: "" },
+    { id: "s3", eventId: seed.event.id, sessionId: null, teamId: "team-b", guestId: null, points: 10, note: "Trivia", createdAt: "" },
+    // Mafia + Impostor Last-Shot + Two Truths solo points
+    { id: "s4", eventId: seed.event.id, sessionId: null, teamId: null, guestId: g1.id, points: 25, note: "Mafia survivor", createdAt: "" },
+    { id: "s5", eventId: seed.event.id, sessionId: null, teamId: null, guestId: g1.id, points: 10, note: "Doctor save", createdAt: "" },
+    { id: "s6", eventId: seed.event.id, sessionId: null, teamId: null, guestId: g2.id, points: 20, note: "Two Truths fooled crew", createdAt: "" },
+    { id: "s7", eventId: seed.event.id, sessionId: null, teamId: null, guestId: g3.id, points: 5, note: "Impostor Last-Shot", createdAt: "" },
+  ];
+  const lb = buildLeaderboardDTO(teams, [g1, g2, g3], scores, true, "games");
+  assert.equal(lb.visible, true);
+  assert.deepEqual(
+    lb.teams.map((t) => ({ name: t.name, points: t.points })),
+    [
+      { name: "Team Agbado", points: 20 },
+      { name: "Team Palm Wine", points: 10 },
+    ]
+  );
+  assert.deepEqual(
+    lb.individuals.map((p) => ({ id: p.guestId, points: p.points })),
+    [
+      { id: g1.id, points: 35 },
+      { id: g2.id, points: 20 },
+      { id: g3.id, points: 5 },
+    ]
+  );
+});
