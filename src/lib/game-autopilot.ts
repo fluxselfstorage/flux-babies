@@ -43,9 +43,15 @@ export interface ScoreAwardEntry {
 }
 
 export function getVoteDurationSeconds(gameSlug: string): number {
-  return gameSlug === "lagos_trivia"
-    ? AUTO_PILOT_TRIVIA_SECONDS
-    : AUTO_PILOT_VOTE_SECONDS;
+  if (gameSlug === "lagos_trivia") return AUTO_PILOT_TRIVIA_SECONDS;
+  if (gameSlug === "who_dropped_track") return 45;
+  if (gameSlug === "two_truths") return 90;
+  if (gameSlug === "impostor") return 120;
+  return AUTO_PILOT_VOTE_SECONDS;
+}
+
+export function getRevealPauseSeconds(gameSlug: string): number {
+  return gameSlug === "would_you_rather" ? 35 : AUTO_PILOT_REVEAL_PAUSE_SECONDS;
 }
 
 export function isAutoPilotVotingGame(slug: string): boolean {
@@ -253,7 +259,7 @@ export function applyRoundReveal(params: {
       Boolean(roundState.pointsAwarded) || scoreAwards.length > 0,
     roundEndsAt: null,
     autoAdvanceAt: roundState.autoPilot
-      ? new Date(nowMs + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000).toISOString()
+      ? new Date(nowMs + getRevealPauseSeconds(gameSlug) * 1000).toISOString()
       : null,
   };
 

@@ -24,9 +24,8 @@ import type {
   MafiaRole,
 } from "@/lib/types";
 import {
-  AUTO_PILOT_TRIVIA_SECONDS,
-  AUTO_PILOT_VOTE_SECONDS,
   CHARADES_TURN_SECONDS,
+  getVoteDurationSeconds,
   IMPOSTOR_LAST_SHOT_SECONDS,
   isAutoPilotVotingGame,
 } from "@/lib/game-autopilot";
@@ -354,15 +353,13 @@ function ActiveGameCard({
     ? IMPOSTOR_LAST_SHOT_SECONDS
     : isCharadesZeroHost
     ? CHARADES_TURN_SECONDS
-    : game.slug === "lagos_trivia"
-    ? AUTO_PILOT_TRIVIA_SECONDS
     : isMafiaZeroHost
     ? activeGame.mafiaState?.phase === "peek"
       ? 15
       : activeGame.mafiaState?.phase === "night"
       ? 25
       : 90
-    : AUTO_PILOT_VOTE_SECONDS;
+    : getVoteDurationSeconds(game.slug);
 
   // Unpopular Opinions minority/deadlock calculation
   const wyrTally =
@@ -1161,8 +1158,14 @@ function ActiveGameCard({
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         {data.attendees
-                          .filter((p) =>
-                            activeGame.mafiaState?.aliveGuestIds.includes(p.id)
+                          .filter(
+                            (p) =>
+                              activeGame.mafiaState?.aliveGuestIds.includes(
+                                p.id
+                              ) &&
+                              ((activeGame.mySecretRole !== "Mafia" &&
+                                activeGame.mySecretRole !== "Detective") ||
+                                p.id !== data.self.id)
                           )
                           .map((person) => (
                             <motion.button
@@ -1205,8 +1208,14 @@ function ActiveGameCard({
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         {data.attendees
-                          .filter((p) =>
-                            activeGame.mafiaState?.aliveGuestIds.includes(p.id)
+                          .filter(
+                            (p) =>
+                              activeGame.mafiaState?.aliveGuestIds.includes(
+                                p.id
+                              ) &&
+                              ((activeGame.mySecretRole !== "Mafia" &&
+                                activeGame.mySecretRole !== "Detective") ||
+                                p.id !== data.self.id)
                           )
                           .map((person) => (
                             <motion.button

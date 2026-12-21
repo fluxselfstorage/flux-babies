@@ -33,6 +33,7 @@ import {
   canAutoAdvanceRevealedRound,
   computeTriviaAwards,
   getEligibleVoters,
+  getRevealPauseSeconds,
   getVoteDurationSeconds,
   handleCharadesAction,
   initCharadesState,
@@ -2406,6 +2407,7 @@ export class DemoFileRepository implements EventRepository {
           ...session.roundState,
           roundNumber: (session.roundState.roundNumber ?? 1) + 1,
           spotlightGuestId: input.guestId,
+          speakerLieChoice: undefined,
           isRevealed: false,
           pointsAwarded: false,
           correctChoice: undefined,
@@ -2413,25 +2415,71 @@ export class DemoFileRepository implements EventRepository {
           ...timers,
         };
       } else if (input.action === "reveal_round") {
-        const { nextRoundState, scoreAwards } = applyRoundReveal({
-          gameSlug: game?.slug ?? "",
-          gameName: game?.name ?? "Game",
-          roundState: session.roundState,
-          correctChoiceOverride: input.correctChoice,
-          autoAwardPoints: Boolean(input.autoAwardPoints),
-        });
-        session.roundState = nextRoundState;
-        for (const a of scoreAwards) {
-          state.gameScores.push({
-            id: crypto.randomUUID(),
-            eventId: state.event.id,
-            sessionId: session.id,
-            teamId: null,
-            guestId: a.guestId,
-            points: a.points,
-            note: a.note,
-            createdAt: now,
+        if (game?.slug === "lagos_trivia") {
+          const revealedTeams = buildTeamDTOs(state).filter((t) => t.isRevealed);
+          const visiblePrompts = game.prompts.filter(
+            (p) => state.event.includeSpicyPrompts || p.tag !== "spicy"
+          );
+          const ans =
+            input.correctChoice ??
+            visiblePrompts[
+              session.roundState.promptIndex %
+                Math.max(1, visiblePrompts.length)
+            ]?.answer;
+          const awards = input.autoAwardPoints
+            ? computeTriviaAwards({
+                game,
+                roundState: session.roundState,
+                teams: revealedTeams,
+                includeSpicyPrompts: state.event.includeSpicyPrompts,
+              })
+            : [];
+          session.roundState = {
+            ...session.roundState,
+            isRevealed: true,
+            correctChoice: ans,
+            pointsAwarded:
+              Boolean(session.roundState.pointsAwarded) || awards.length > 0,
+            roundEndsAt: null,
+            autoAdvanceAt: session.roundState.autoPilot
+              ? new Date(
+                  Date.now() + getRevealPauseSeconds(game.slug) * 1000
+                ).toISOString()
+              : null,
+          };
+          for (const a of awards) {
+            state.gameScores.push({
+              id: crypto.randomUUID(),
+              eventId: state.event.id,
+              sessionId: session.id,
+              teamId: a.teamId ?? null,
+              guestId: a.guestId ?? null,
+              points: a.points,
+              note: a.note,
+              createdAt: now,
+            });
+          }
+        } else {
+          const { nextRoundState, scoreAwards } = applyRoundReveal({
+            gameSlug: game?.slug ?? "",
+            gameName: game?.name ?? "Game",
+            roundState: session.roundState,
+            correctChoiceOverride: input.correctChoice,
+            autoAwardPoints: Boolean(input.autoAwardPoints),
           });
+          session.roundState = nextRoundState;
+          for (const a of scoreAwards) {
+            state.gameScores.push({
+              id: crypto.randomUUID(),
+              eventId: state.event.id,
+              sessionId: session.id,
+              teamId: null,
+              guestId: a.guestId,
+              points: a.points,
+              note: a.note,
+              createdAt: now,
+            });
+          }
         }
         logActivity(state, "admin", adminName, "game_round_revealed", {
           game: game?.name ?? "",
@@ -2477,7 +2525,7 @@ export class DemoFileRepository implements EventRepository {
           } else {
             session.roundState.roundEndsAt = null;
             session.roundState.autoAdvanceAt = new Date(
-              Date.now() + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+              Date.now() + getRevealPauseSeconds(game?.slug ?? "") * 1000
             ).toISOString();
           }
         } else {

@@ -29,6 +29,7 @@ import {
   canAutoAdvanceRevealedRound,
   computeTriviaAwards,
   getEligibleVoters,
+  getRevealPauseSeconds,
   getVoteDurationSeconds,
   handleCharadesAction,
   initCharadesState,
@@ -3275,6 +3276,7 @@ export class SupabaseRepository implements EventRepository {
         ...nextState,
         roundNumber: (session.roundState.roundNumber ?? 1) + 1,
         spotlightGuestId: input.guestId,
+        speakerLieChoice: undefined,
         isRevealed: false,
         pointsAwarded: false,
         correctChoice: undefined,
@@ -3282,32 +3284,79 @@ export class SupabaseRepository implements EventRepository {
         ...timers,
       };
     } else if (input.action === "reveal_round") {
-      const { nextRoundState, scoreAwards } = applyRoundReveal({
-        gameSlug: game?.slug ?? "",
-        gameName: game?.name ?? "Game",
-        roundState: session.roundState,
-        correctChoiceOverride: input.correctChoice,
-        autoAwardPoints: Boolean(input.autoAwardPoints),
-      });
-      nextState = nextRoundState;
-      if (scoreAwards.length > 0) {
-        await this.db.from("game_scores").insert(
-          scoreAwards.map((a) => ({
-            event_id: eventId,
-            session_id: session.id,
-            guest_id: a.guestId,
-            points: a.points,
-            note: a.note,
-          }))
+      if (game?.slug === "lagos_trivia") {
+        const revealedTeams = (
+          await this.loadTeamsForEvent(eventId, bundle.guests)
+        ).filter((t) => t.isRevealed);
+        const visiblePrompts = game.prompts.filter(
+          (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
         );
+        const ans =
+          input.correctChoice ??
+          visiblePrompts[
+            session.roundState.promptIndex % Math.max(1, visiblePrompts.length)
+          ]?.answer;
+        const awards = input.autoAwardPoints
+          ? computeTriviaAwards({
+              game,
+              roundState: session.roundState,
+              teams: revealedTeams,
+              includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+            })
+          : [];
+        nextState = {
+          ...session.roundState,
+          isRevealed: true,
+          correctChoice: ans,
+          pointsAwarded:
+            Boolean(session.roundState.pointsAwarded) || awards.length > 0,
+          roundEndsAt: null,
+          autoAdvanceAt: session.roundState.autoPilot
+            ? new Date(
+                Date.now() + getRevealPauseSeconds(game.slug) * 1000
+              ).toISOString()
+            : null,
+        };
+        if (awards.length > 0) {
+          await this.db.from("game_scores").insert(
+            awards.map((a) => ({
+              event_id: eventId,
+              session_id: session.id,
+              team_id: a.teamId ?? null,
+              guest_id: a.guestId ?? null,
+              points: a.points,
+              note: a.note,
+            }))
+          );
+        }
+      } else {
+        const { nextRoundState, scoreAwards } = applyRoundReveal({
+          gameSlug: game?.slug ?? "",
+          gameName: game?.name ?? "Game",
+          roundState: session.roundState,
+          correctChoiceOverride: input.correctChoice,
+          autoAwardPoints: Boolean(input.autoAwardPoints),
+        });
+        nextState = nextRoundState;
+        if (scoreAwards.length > 0) {
+          await this.db.from("game_scores").insert(
+            scoreAwards.map((a) => ({
+              event_id: eventId,
+              session_id: session.id,
+              guest_id: a.guestId,
+              points: a.points,
+              note: a.note,
+            }))
+          );
+        }
       }
-      await this.logActivity(
+      void this.logActivity(
         eventId,
         "admin",
         adminName,
         "game_round_revealed",
         { game: game?.name ?? "" }
-      );
+      ).catch(() => {});
     } else if (input.action === "hide_round") {
       nextState.isRevealed = false;
       nextState.roundEndsAt = null;
@@ -3349,7 +3398,7 @@ export class SupabaseRepository implements EventRepository {
         } else {
           nextState.roundEndsAt = null;
           nextState.autoAdvanceAt = new Date(
-            Date.now() + AUTO_PILOT_REVEAL_PAUSE_SECONDS * 1000
+            Date.now() + getRevealPauseSeconds(game?.slug ?? "") * 1000
           ).toISOString();
         }
       } else {
