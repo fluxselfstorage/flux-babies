@@ -825,12 +825,50 @@ export function advanceMafiaPhase(params: {
 // ---------------------------------------------------------------------------
 // Zero-Host Charades Helpers
 // ---------------------------------------------------------------------------
-export function initCharadesState(): CharadesRoundState {
+export function buildShuffledDeckOrder(length: number): number[] {
+  const order = Array.from({ length }, (_, i) => i);
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+export function initCharadesState(promptCount = 0): CharadesRoundState {
   return {
     activeTeamIndex: 0,
     actorGuestId: null,
     turnEndsAt: null,
     status: "picking_actor",
+    deckOrder: promptCount > 0 ? buildShuffledDeckOrder(promptCount) : undefined,
+    deckCursor: 0,
+  };
+}
+
+function advanceCharadesDeck(
+  charades: CharadesRoundState,
+  currentPromptIndex: number,
+  promptCount: number
+): { promptIndex: number; deckOrder: number[]; deckCursor: number } {
+  if (promptCount <= 0) {
+    return { promptIndex: 0, deckOrder: [], deckCursor: 0 };
+  }
+  let order =
+    charades.deckOrder && charades.deckOrder.length === promptCount
+      ? [...charades.deckOrder]
+      : buildShuffledDeckOrder(promptCount);
+  let cursor = (charades.deckCursor ?? 0) + 1;
+  if (cursor >= order.length) {
+    order = buildShuffledDeckOrder(promptCount);
+    if (order.length > 1 && order[0] === currentPromptIndex) {
+      [order[0], order[1]] = [order[1], order[0]];
+    }
+    cursor = 0;
+  }
+  return {
+    promptIndex: order[cursor],
+    deckOrder: order,
+    deckCursor: cursor,
   };
 }
 
@@ -909,17 +947,20 @@ export function handleCharadesAction(params: {
     if (charades.status !== "acting" || charades.actorGuestId !== guestId) {
       return { ok: false, error: "Only the active actor can skip.", status: 403 };
     }
-    const nextIdx =
-      visiblePrompts.length > 0
-        ? (roundState.promptIndex + 1) % visiblePrompts.length
-        : 0;
+    const nextDeck = advanceCharadesDeck(
+      charades,
+      roundState.promptIndex,
+      visiblePrompts.length
+    );
     return {
       ok: true,
       nextRoundState: {
         ...roundState,
-        promptIndex: nextIdx,
+        promptIndex: nextDeck.promptIndex,
         charades: {
           ...charades,
+          deckOrder: nextDeck.deckOrder,
+          deckCursor: nextDeck.deckCursor,
           lastOutcome: "skipped",
         },
       },
@@ -1016,10 +1057,11 @@ export function handleCharadesAction(params: {
     if (charades.status !== "turn_result") {
       return { ok: false, error: "Finish the current turn first.", status: 409 };
     }
-    const nextIdx =
-      visiblePrompts.length > 0
-        ? (roundState.promptIndex + 1) % visiblePrompts.length
-        : 0;
+    const nextDeck = advanceCharadesDeck(
+      charades,
+      roundState.promptIndex,
+      visiblePrompts.length
+    );
     const nextTeamIdx =
       teamCount > 0 ? (charades.activeTeamIndex + 1) % teamCount : 0;
     return {
@@ -1027,12 +1069,14 @@ export function handleCharadesAction(params: {
       nextRoundState: {
         ...roundState,
         roundNumber: (roundState.roundNumber ?? 1) + 1,
-        promptIndex: nextIdx,
+        promptIndex: nextDeck.promptIndex,
         charades: {
           activeTeamIndex: nextTeamIdx,
           actorGuestId: null,
           turnEndsAt: null,
           status: "picking_actor",
+          deckOrder: nextDeck.deckOrder,
+          deckCursor: nextDeck.deckCursor,
         },
       },
       scoreAwards: [],
@@ -1191,7 +1235,10 @@ export function buildNextPromptRoundState(params: {
     impostorLastShotVotes: undefined,
     rolesByGuestId: nextRoles,
     mafia: nextMafia,
-    charades: game.slug === "charades" ? initCharadesState() : undefined,
+    charades:
+      game.slug === "charades"
+        ? initCharadesState(visiblePrompts.length)
+        : undefined,
     trivia: game.slug === "lagos_trivia" ? { teamAnswers: {} } : undefined,
     correctChoice: undefined,
     isRevealed: false,

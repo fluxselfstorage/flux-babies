@@ -411,6 +411,8 @@ export interface CharadesRoundState {
   actorGuestId: string | null;
   turnEndsAt: string | null;
   status: "picking_actor" | "acting" | "turn_result";
+  deckOrder?: number[];
+  deckCursor?: number;
   lastOutcome?: "guessed" | "skipped" | "timeout";
   lastActorName?: string;
   lastTeamName?: string;

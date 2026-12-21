@@ -1027,16 +1027,30 @@ test("10-game library removes #10/#11 and upgrades prompt depths cleanly", () =>
 
   const bySlug = new Map(CURATED_GAMES_LIBRARY.map((g) => [g.slug, g]));
   assert.equal(bySlug.get("most_likely_to")?.prompts.length, 25);
-  assert.equal(bySlug.get("would_you_rather")?.prompts.length, 16);
+  assert.equal(bySlug.get("would_you_rather")?.prompts.length, 20);
   assert.equal(bySlug.get("who_said_it")?.prompts.length, 10);
   assert.equal(bySlug.get("impostor")?.prompts.length, 25);
   assert.ok(
     bySlug.get("impostor")!.prompts.every((p) => Boolean(p.categoryHint)),
     "Every Impostor word must include a categoryHint"
   );
-  assert.equal(bySlug.get("real_talk_swap")?.prompts.length, 12);
-  assert.equal(bySlug.get("charades")?.prompts.length, 16);
+  assert.equal(bySlug.get("real_talk_swap")?.prompts.length, 15);
+  assert.equal(bySlug.get("charades")?.prompts.length, 24);
   assert.equal(bySlug.get("lagos_trivia")?.prompts.length, 25);
+  // Ensure Flux lore questions are spread evenly (6 total, never clustered consecutively)
+  const triviaPrompts = bySlug.get("lagos_trivia")!.prompts;
+  const fluxIndices = triviaPrompts
+    .map((p, idx) =>
+      /Amuza|Ayomide|Joba|David|Abolaji/i.test(p.text) ? idx : -1
+    )
+    .filter((idx) => idx >= 0);
+  assert.equal(fluxIndices.length, 6);
+  for (let i = 1; i < fluxIndices.length; i += 1) {
+    assert.ok(
+      fluxIndices[i] - fluxIndices[i - 1] >= 3,
+      "Flux lore trivia questions must be spaced out"
+    );
+  }
   assert.ok(
     bySlug
       .get("lagos_trivia")!
@@ -1149,6 +1163,27 @@ test("Two Truths speaker secret lie never leaks pre-reveal and awards +20 when m
   assert.equal(voterDto?.speakerLieLocked, true);
   assert.equal(voterDto?.revealedCorrectChoice, undefined);
   assert.equal("speakerLieChoice" in (voterDto ?? {}), false);
+
+  // Speaker view DOES retain their own locked myChoice so the button stays highlighted
+  const speakerDto = sanitizeActiveGameDTO({
+    session: {
+      id: "s-tt",
+      eventId: seed.event.id,
+      gameId: ttGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+    },
+    game: ttGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: speaker.id,
+  });
+  assert.equal(speakerDto?.isSpotlightMe, true);
+  assert.equal(speakerDto?.myChoice, "2");
+  assert.equal(speakerDto?.revealedCorrectChoice, undefined);
 
   // Speaker got 2/3 wrong (1/3 right < ceil(3/2)=2) -> speaker earns +20, v3 earns +10
   const awards = computeRoundScoreAwards({
@@ -1345,12 +1380,15 @@ test("Zero-Host Charades prevents self-scoring and hides prompt from non-actors"
     },
   ];
   const guestsById = new Map([a1, b1].map((g) => [g.id, g]));
+  const initCh = initCharadesState(chGame.prompts.length);
+  assert.equal(initCh.deckOrder?.length, chGame.prompts.length);
+  assert.equal(new Set(initCh.deckOrder).size, chGame.prompts.length);
   let rs = {
     roundNumber: 1,
-    promptIndex: 0,
+    promptIndex: initCh.deckOrder![0],
     isRevealed: false,
     responses: {},
-    charades: initCharadesState(),
+    charades: initCh,
   };
 
   // Active team member claims actor role

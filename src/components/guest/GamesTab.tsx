@@ -16,7 +16,6 @@ import {
   Skull,
   Sparkles,
   Trophy,
-  Users,
   Zap,
 } from "lucide-react";
 import type {
@@ -89,31 +88,65 @@ function CountdownRing({
   );
 }
 
+function shuffleIndices(len: number): number[] {
+  const arr = Array.from({ length: len }, (_, i) => i);
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 function CruiseDeckCard({
   prompts,
-  myGroupNames,
 }: {
   prompts: ActiveGamePublicDTO["game"]["prompts"];
-  myGroupNames: string[];
 }) {
-  const [deckIdx, setDeckIdx] = useState(0);
-  const safeDeck = prompts.length > 0 ? prompts : [];
-  const card = safeDeck[deckIdx % Math.max(1, safeDeck.length)];
+  const [deck, setDeck] = useState<{ order: number[]; cursor: number }>(() => ({
+    order: shuffleIndices(prompts.length),
+    cursor: 0,
+  }));
+
+  const safeLen = prompts.length;
+  if (safeLen === 0) return null;
+
+  const activeOrder =
+    deck.order.length === safeLen ? deck.order : shuffleIndices(safeLen);
+  const currentIdx = activeOrder[deck.cursor % safeLen] ?? 0;
+  const card = prompts[currentIdx];
+  const displayPos = (deck.cursor % safeLen) + 1;
 
   if (!card) return null;
 
+  function nextCard() {
+    setDeck((prev) => {
+      const order =
+        prev.order.length === safeLen ? prev.order : shuffleIndices(safeLen);
+      const nextCursor = prev.cursor + 1;
+      if (nextCursor >= safeLen) {
+        const reshuffled = shuffleIndices(safeLen);
+        if (reshuffled.length > 1 && reshuffled[0] === order[order.length - 1]) {
+          [reshuffled[0], reshuffled[1]] = [reshuffled[1], reshuffled[0]];
+        }
+        return { order: reshuffled, cursor: 0 };
+      }
+      return { order, cursor: nextCursor };
+    });
+  }
+
+  function reshuffleDeck() {
+    setDeck((prev) => {
+      const lastShown = prev.order[prev.cursor % Math.max(1, prev.order.length)];
+      const fresh = shuffleIndices(safeLen);
+      if (fresh.length > 1 && fresh[0] === lastShown) {
+        [fresh[0], fresh[1]] = [fresh[1], fresh[0]];
+      }
+      return { order: fresh, cursor: 0 };
+    });
+  }
+
   return (
     <div className="space-y-3">
-      {myGroupNames.length > 0 && (
-        <div className="rounded-xl bg-[#FBF7EE] border border-amber-200/80 px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#111827]">
-          <Users className="h-4 w-4 text-amber-700 shrink-0" />
-          <span>
-            <strong className="font-semibold">Your walk crew:</strong>{" "}
-            {myGroupNames.join(" · ")}
-          </span>
-        </div>
-      )}
-
       <AnimatePresence mode="wait">
         <motion.div
           key={card.id}
@@ -126,7 +159,7 @@ function CruiseDeckCard({
           <div className="flex items-center justify-between text-xs text-emerald-300 font-medium">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3.5 w-3.5" />
-              Cruise Card {deckIdx + 1} / {safeDeck.length}
+              Circle Card {displayPos} / {safeLen}
             </span>
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] capitalize text-white/80">
               {card.tag}
@@ -136,7 +169,7 @@ function CruiseDeckCard({
             “{card.text}”
           </p>
           <p className="text-[11px] text-white/60">
-            Pocket your phones and talk this one out.
+            Zero repeats until you finish the deck.
           </p>
         </motion.div>
       </AnimatePresence>
@@ -145,9 +178,7 @@ function CruiseDeckCard({
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
-          onClick={() =>
-            setDeckIdx((prev) => (prev + 1) % Math.max(1, safeDeck.length))
-          }
+          onClick={nextCard}
           className="flex-1 h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-semibold cursor-pointer"
         >
           Next Card →
@@ -155,18 +186,11 @@ function CruiseDeckCard({
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
-          onClick={() => {
-            if (safeDeck.length <= 1) return;
-            let next = deckIdx;
-            while (next === deckIdx) {
-              next = Math.floor(Math.random() * safeDeck.length);
-            }
-            setDeckIdx(next);
-          }}
+          onClick={reshuffleDeck}
           className="h-11 px-4 rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] text-[#0E2A1F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Shuffle className="h-3.5 w-3.5" />
-          Shuffle
+          Reshuffle
         </motion.button>
       </div>
     </div>
@@ -340,15 +364,6 @@ function ActiveGameCard({
       : 90
     : AUTO_PILOT_VOTE_SECONDS;
 
-  const myPairGroup = data.revealedPairingRound?.groups.find((g) =>
-    g.members.some((m) => m.guestId === data.self.id)
-  );
-  const myPairNames = myPairGroup
-    ? myPairGroup.members.map((m) =>
-        m.guestId === data.self.id ? "You" : m.displayName.split(" ")[0]
-      )
-    : [];
-
   // Unpopular Opinions minority/deadlock calculation
   const wyrTally =
     game.slug === "would_you_rather" && activeGame.isRevealed
@@ -400,7 +415,14 @@ function ActiveGameCard({
           )}
           {isVotingGame && !isImpostorLastShot && (
             <span className="text-xs font-medium text-[#6B7280] tabular-nums">
-              {activeGame.totalResponses} / {activeGame.eligibleVoters}
+              {game.slug === "lagos_trivia" &&
+              activeGame.triviaState?.teamAnswers &&
+              activeGame.triviaState.teamAnswers.length > 0
+                ? `${
+                    activeGame.triviaState.teamAnswers.filter((t) => t.locked)
+                      .length
+                  } / ${activeGame.triviaState.teamAnswers.length} teams`
+                : `${activeGame.totalResponses} / ${activeGame.eligibleVoters}`}
             </span>
           )}
           {isMafiaZeroHost &&
@@ -1453,12 +1475,9 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 7. Real Talk Pair Swap (Cruise-Style Swipeable Deck) */}
+      {/* 7. Circle Real Talk (Zero-Repeat Shuffled Deck) */}
       {game.slug === "real_talk_swap" && (
-        <CruiseDeckCard
-          prompts={game.prompts}
-          myGroupNames={myPairNames}
-        />
+        <CruiseDeckCard prompts={game.prompts} />
       )}
 
       {/* Auto-Pilot Countdown Pill */}
@@ -1487,6 +1506,9 @@ function LiveStandingsCard({
   const [mode, setMode] = useState<"teams" | "solo">(
     leaderboard.teams.length > 0 ? "teams" : "solo"
   );
+
+  const hasStandings =
+    leaderboard.teams.length > 0 || leaderboard.individuals.length > 0;
 
   return (
     <div className="rounded-2xl bg-white border border-[#E7E3DA] overflow-hidden">
@@ -1525,7 +1547,11 @@ function LiveStandingsCard({
         )}
       </div>
 
-      {mode === "teams" && leaderboard.teams.length > 0 ? (
+      {!hasStandings ? (
+        <p className="px-4 py-3 text-xs text-[#6B7280]">
+          Standings update live as points roll in from games!
+        </p>
+      ) : mode === "teams" && leaderboard.teams.length > 0 ? (
         <div className="divide-y divide-[#F3F0EA]">
           {leaderboard.teams.map((t, idx) => (
             <div
@@ -1633,13 +1659,10 @@ export function GamesTab({
         />
       )}
 
-      {/* Compact Live Standings (Team & Top 3 Solo) */}
-      {data.leaderboard.visible &&
-        data.event.activeStageKey !== "before_arrival" &&
-        (data.leaderboard.teams.length > 0 ||
-          data.leaderboard.individuals.length > 0) && (
-          <LiveStandingsCard leaderboard={data.leaderboard} />
-        )}
+      {/* Compact Live Standings (Always visible when Leaderboard is enabled) */}
+      {data.leaderboard.visible && (
+        <LiveStandingsCard leaderboard={data.leaderboard} />
+      )}
 
       {data.polls.map((poll) => (
         <LivePollCard key={poll.id} poll={poll} onRefresh={onRefresh} />

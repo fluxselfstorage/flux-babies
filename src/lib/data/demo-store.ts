@@ -32,6 +32,7 @@ import {
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
   computeTriviaAwards,
+  getEligibleVoters,
   getVoteDurationSeconds,
   handleCharadesAction,
   initCharadesState,
@@ -1824,7 +1825,7 @@ export class DemoFileRepository implements EventRepository {
         ...session.roundState,
         impostorLastShotVotes: nextVotes,
       };
-      const nonImpostors = state.guests.filter(
+      const nonImpostors = getEligibleVoters(state.guests).filter(
         (g) => !impostorIds.includes(g.id)
       );
       const allNonImpVoted =
@@ -2320,6 +2321,11 @@ export class DemoFileRepository implements EventRepository {
       const autoPilot = input.autoPilot ?? isAutoPilotVotingGame(game.slug);
       const timers = buildNextRoundTimers(game.slug, autoPilot);
 
+      const charadesInit =
+        game.slug === "charades"
+          ? initCharadesState(startVisiblePrompts.length)
+          : undefined;
+
       state.gameSessions.unshift({
         id: crypto.randomUUID(),
         eventId: state.event.id,
@@ -2328,7 +2334,10 @@ export class DemoFileRepository implements EventRepository {
         winnerSummary: "",
         roundState: {
           roundNumber: 1,
-          promptIndex: 0,
+          promptIndex:
+            charadesInit?.deckOrder && charadesInit.deckOrder.length > 0
+              ? charadesInit.deckOrder[0]
+              : 0,
           spotlightGuestId:
             game.slug === "two_truths" ? defaultSpotlight : undefined,
           whoSaidItAuthorId: wsi?.authorId,
@@ -2346,7 +2355,7 @@ export class DemoFileRepository implements EventRepository {
           responses: {},
           rolesByGuestId: roles,
           mafia,
-          charades: game.slug === "charades" ? initCharadesState() : undefined,
+          charades: charadesInit,
           trivia: game.slug === "lagos_trivia" ? { teamAnswers: {} } : undefined,
           impostorTopic,
           impostorCategoryHint,

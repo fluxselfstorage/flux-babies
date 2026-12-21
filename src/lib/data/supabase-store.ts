@@ -28,6 +28,7 @@ import {
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
   computeTriviaAwards,
+  getEligibleVoters,
   getVoteDurationSeconds,
   handleCharadesAction,
   initCharadesState,
@@ -378,6 +379,8 @@ function mapGameSession(row: any): GameSessionRecord {
       spotlightGuestId: rs.spotlightGuestId,
       whoSaidItAuthorId: rs.whoSaidItAuthorId,
       whoSaidItQuote: rs.whoSaidItQuote,
+      whoSaidItSource: rs.whoSaidItSource,
+      speakerLieChoice: rs.speakerLieChoice,
       trackSongId: rs.trackSongId,
       trackTitle: rs.trackTitle,
       trackArtist: rs.trackArtist,
@@ -391,7 +394,16 @@ function mapGameSession(row: any): GameSessionRecord {
       responses: (rs.responses ?? {}) as Record<string, string>,
       rolesByGuestId: rs.rolesByGuestId,
       impostorTopic: rs.impostorTopic,
+      impostorCategoryHint: rs.impostorCategoryHint,
       impostorIds: Array.isArray(rs.impostorIds) ? rs.impostorIds : undefined,
+      impostorPhase: rs.impostorPhase,
+      impostorCaughtIds: Array.isArray(rs.impostorCaughtIds)
+        ? rs.impostorCaughtIds
+        : undefined,
+      impostorLastShotVotes: rs.impostorLastShotVotes,
+      mafia: rs.mafia,
+      charades: rs.charades,
+      trivia: rs.trivia,
       autoPilot: Boolean(rs.autoPilot),
       roundEndsAt: rs.roundEndsAt ?? null,
       autoAdvanceAt: rs.autoAdvanceAt ?? null,
@@ -2538,7 +2550,7 @@ export class SupabaseRepository implements EventRepository {
         ...session.roundState,
         impostorLastShotVotes: nextVotes,
       };
-      const nonImpostors = bundle.guests.filter(
+      const nonImpostors = getEligibleVoters(bundle.guests).filter(
         (g) => !impostorIds.includes(g.id)
       );
       if (
@@ -3035,32 +3047,49 @@ export class SupabaseRepository implements EventRepository {
     guestId: string,
     gameId: string
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-    const bundle = await this.loadFullBundle();
-    const guest = bundle.guests.find((g) => g.id === guestId);
-    if (!guest) {
+    const event = await this.getPrimaryEvent();
+    const [guestRes, activeRes, gameRes] = await Promise.all([
+      this.db
+        .from("event_guests")
+        .select("*")
+        .eq("id", guestId)
+        .eq("event_id", event.id)
+        .maybeSingle(),
+      this.db
+        .from("game_sessions")
+        .select("id")
+        .eq("event_id", event.id)
+        .eq("status", "active")
+        .maybeSingle(),
+      this.db
+        .from("games")
+        .select("*")
+        .eq("id", gameId)
+        .eq("event_id", event.id)
+        .maybeSingle(),
+    ]);
+    if (!guestRes.data) {
       return { ok: false, error: "Guest record not found.", status: 404 };
     }
-    if (bundle.event.activeStageKey === "before_arrival") {
+    if (event.activeStageKey === "before_arrival") {
       return {
         ok: false,
         error: "Games unlock live on Dec 23!",
         status: 403,
       };
     }
-    const existingActive = bundle.gameSessions.find(
-      (s) => s.status === "active"
-    );
-    if (existingActive) {
+    if (activeRes.data) {
       return {
         ok: false,
         error: "A game is already live right now.",
         status: 409,
       };
     }
-    const game = bundle.games.find((g) => g.id === gameId);
-    if (!game) {
+    if (!gameRes.data) {
       return { ok: false, error: "Game not found.", status: 404 };
     }
+    const guest = mapGuest(guestRes.data);
+    const game = mapGame(gameRes.data);
     await this.mutateGameSession(guest.displayName, {
       action: "start",
       gameId,
@@ -3073,38 +3102,50 @@ export class SupabaseRepository implements EventRepository {
     adminName: string,
     input: GameSessionActionInput
   ): Promise<void> {
-    const bundle = await this.loadFullBundle();
-    const eventId = bundle.event.id;
+    const event = await this.getPrimaryEvent();
+    const eventId = event.id;
     const now = new Date().toISOString();
 
     if (input.action === "start") {
-      const game = bundle.games.find((g) => g.id === input.gameId);
-      if (!game) throw new Error("Game not found");
+      const [gameRes, guestsRes] = await Promise.all([
+        this.db
+          .from("games")
+          .select("*")
+          .eq("id", input.gameId)
+          .eq("event_id", eventId)
+          .maybeSingle(),
+        this.db.from("event_guests").select("*").eq("event_id", eventId),
+      ]);
+      if (!gameRes.data) throw new Error("Game not found");
+      const game = mapGame(gameRes.data);
+      const guests = (guestsRes.data ?? []).map(mapGuest);
+      const songs =
+        game.slug === "who_dropped_track"
+          ? await this.db
+              .from("song_submissions")
+              .select("*")
+              .eq("event_id", eventId)
+              .then((r) => (r.data ?? []).map(mapSong))
+          : [];
 
-      await this.db
-        .from("game_sessions")
-        .update({ status: "completed", ended_at: now })
-        .eq("event_id", eventId)
-        .eq("status", "active");
-
-      const checkedIn = bundle.guests.filter((g) => Boolean(g.checkedInAt));
-      const defaultSpotlight = (checkedIn[0] ?? bundle.guests[0])?.id;
+      const checkedIn = guests.filter((g) => Boolean(g.checkedInAt));
+      const defaultSpotlight = (checkedIn[0] ?? guests[0])?.id;
       const wsi =
         game.slug === "who_said_it"
-          ? pickWhoSaidItFact(bundle.guests, undefined, game.prompts)
+          ? pickWhoSaidItFact(guests, undefined, game.prompts)
           : null;
       const wdt =
         game.slug === "who_dropped_track"
-          ? pickWhoDroppedTrack(bundle.songs)
+          ? pickWhoDroppedTrack(songs)
           : null;
       const roles =
-        game.slug === "mafia" ? dealMafiaRoles(bundle.guests) : undefined;
+        game.slug === "mafia" ? dealMafiaRoles(guests) : undefined;
       const mafia =
         game.slug === "mafia" && roles
-          ? initMafiaState(bundle.guests, roles)
+          ? initMafiaState(guests, roles)
           : undefined;
       const startVisiblePrompts = game.prompts.filter(
-        (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
+        (p) => event.includeSpicyPrompts || p.tag !== "spicy"
       );
       const impostorPrompt =
         game.slug === "impostor"
@@ -3113,14 +3154,21 @@ export class SupabaseRepository implements EventRepository {
       const impostorTopic = impostorPrompt?.text;
       const impostorCategoryHint = impostorPrompt?.categoryHint;
       const impostorIds =
-        game.slug === "impostor" ? dealImpostors(bundle.guests) : undefined;
+        game.slug === "impostor" ? dealImpostors(guests) : undefined;
 
       const autoPilot = input.autoPilot ?? isAutoPilotVotingGame(game.slug);
       const timers = buildNextRoundTimers(game.slug, autoPilot);
+      const charadesInit =
+        game.slug === "charades"
+          ? initCharadesState(startVisiblePrompts.length)
+          : undefined;
 
       const roundState: GameRoundState = {
         roundNumber: 1,
-        promptIndex: 0,
+        promptIndex:
+          charadesInit?.deckOrder && charadesInit.deckOrder.length > 0
+            ? charadesInit.deckOrder[0]
+            : 0,
         spotlightGuestId:
           game.slug === "two_truths" ? defaultSpotlight : undefined,
         whoSaidItAuthorId: wsi?.authorId,
@@ -3138,7 +3186,7 @@ export class SupabaseRepository implements EventRepository {
         responses: {},
         rolesByGuestId: roles,
         mafia,
-        charades: game.slug === "charades" ? initCharadesState() : undefined,
+        charades: charadesInit,
         trivia: game.slug === "lagos_trivia" ? { teamAnswers: {} } : undefined,
         impostorTopic,
         impostorCategoryHint,
@@ -3146,6 +3194,12 @@ export class SupabaseRepository implements EventRepository {
         impostorPhase: game.slug === "impostor" ? "voting" : undefined,
         ...timers,
       };
+
+      await this.db
+        .from("game_sessions")
+        .update({ status: "completed", ended_at: now })
+        .eq("event_id", eventId)
+        .eq("status", "active");
       await this.db.from("game_sessions").insert({
         event_id: eventId,
         game_id: game.id,
@@ -3154,17 +3208,41 @@ export class SupabaseRepository implements EventRepository {
         round_state: roundState,
         started_at: now,
       });
-      await this.logActivity(eventId, "admin", adminName, "game_started", {
+      await this.bumpSyncVersion(eventId);
+      void this.logActivity(eventId, "admin", adminName, "game_started", {
         game: game.name,
         autoPilot: timers.autoPilot,
-      });
-      await this.bumpSyncVersion(eventId);
+      }).catch(() => {});
       return;
     }
 
-    const session = bundle.gameSessions.find((s) => s.status === "active");
-    if (!session) throw new Error("No active game session.");
-    const game = bundle.games.find((g) => g.id === session.gameId);
+    const [sessionRes, guestsRes] = await Promise.all([
+      this.db
+        .from("game_sessions")
+        .select("*")
+        .eq("event_id", eventId)
+        .eq("status", "active")
+        .maybeSingle(),
+      this.db.from("event_guests").select("*").eq("event_id", eventId),
+    ]);
+    if (!sessionRes.data) throw new Error("No active game session.");
+    const session = mapGameSession(sessionRes.data);
+    const guests = (guestsRes.data ?? []).map(mapGuest);
+    const { data: gameRow } = await this.db
+      .from("games")
+      .select("*")
+      .eq("id", session.gameId)
+      .maybeSingle();
+    const game = gameRow ? mapGame(gameRow) : null;
+    const songs =
+      game?.slug === "who_dropped_track"
+        ? await this.db
+            .from("song_submissions")
+            .select("*")
+            .eq("event_id", eventId)
+            .then((r) => (r.data ?? []).map(mapSong))
+        : [];
+    const bundle = { event, guests, songs };
 
     let nextState = { ...session.roundState };
 

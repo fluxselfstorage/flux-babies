@@ -538,7 +538,10 @@ export function sanitizeActiveGameDTO(params: {
 
   const responses = rs.responses ?? {};
   const isRevealed = Boolean(rs.isRevealed);
-  const myChoice = responses[currentGuestId] ?? null;
+  const myChoice =
+    game.slug === "two_truths" && rs.spotlightGuestId === currentGuestId
+      ? rs.speakerLieChoice ?? null
+      : responses[currentGuestId] ?? null;
   const totalResponses = Object.keys(responses).length;
 
   const firstNameOf = (id: string) => {
@@ -654,9 +657,9 @@ export function sanitizeActiveGameDTO(params: {
       : undefined;
 
   const lastShotVotes = rs.impostorLastShotVotes ?? {};
-  const lastShotEligibleCount = [...guestsById.values()].filter(
-    (g) => !impostorIds.includes(g.id)
-  ).length;
+  const lastShotEligibleCount = getEligibleVoters([
+    ...guestsById.values(),
+  ]).filter((g) => !impostorIds.includes(g.id)).length;
   const lastShotCounts =
     game.slug === "impostor" && impostorPhase === "last_shot"
       ? {

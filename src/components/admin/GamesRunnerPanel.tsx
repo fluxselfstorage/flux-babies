@@ -350,6 +350,8 @@ export function GamesRunnerPanel({
                         currentPrompt?.text ||
                         "Ready"
                       }`
+                    : activeGame.slug === "charades"
+                    ? "Secret Charades prompt hidden so everyone can play!"
                     : activeSession.roundState.customPromptText ||
                       currentPrompt?.text}
                 </p>
@@ -512,13 +514,15 @@ export function GamesRunnerPanel({
             </div>
           )}
 
-          {/* Mafia Role Cheat Sheet */}
+          {/* Mafia Role Controls (NO spoilers while match is live!) */}
           {activeGame.slug === "mafia" &&
             activeSession.roundState.rolesByGuestId && (
               <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold text-neutral-700">
-                    Host Role Sheet
+                    {activeSession.roundState.mafia?.phase === "game_over"
+                      ? "Final Role Reveal"
+                      : "Mafia Roles (Hidden until Game Over)"}
                   </p>
                   <button
                     type="button"
@@ -531,9 +535,11 @@ export function GamesRunnerPanel({
                     <RefreshCw className="h-3.5 w-3.5" /> Re-deal Roles
                   </button>
                 </div>
-                <div className="grid sm:grid-cols-2 gap-1.5 text-xs">
-                  {Object.entries(activeSession.roundState.rolesByGuestId).map(
-                    ([gId, role]) => (
+                {activeSession.roundState.mafia?.phase === "game_over" ? (
+                  <div className="grid sm:grid-cols-2 gap-1.5 text-xs">
+                    {Object.entries(
+                      activeSession.roundState.rolesByGuestId
+                    ).map(([gId, role]) => (
                       <div
                         key={gId}
                         className="rounded-lg bg-white border border-neutral-200 px-3 py-2 flex items-center justify-between"
@@ -545,9 +551,17 @@ export function GamesRunnerPanel({
                           {role}
                         </span>
                       </div>
-                    )
-                  )}
-                </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-neutral-600">
+                    App is moderating Phase:{" "}
+                    <strong className="capitalize">
+                      {activeSession.roundState.mafia?.phase ?? "peek"}
+                    </strong>
+                    . Roles stay hidden here so you can play too!
+                  </p>
+                )}
               </div>
             )}
 
