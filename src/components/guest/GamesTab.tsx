@@ -10,10 +10,13 @@ import {
   Eye,
   Gamepad2,
   Lock,
+  Moon,
   Play,
   ShieldAlert,
   Shuffle,
   Skull,
+  Sparkles,
+  Sun,
   Trophy,
   Zap,
 } from "lucide-react";
@@ -35,6 +38,8 @@ import {
 import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { LivePollCard } from "@/components/guest/LivePollCard";
 import { MiniConfettiBurst } from "@/components/guest/MiniConfettiBurst";
+import { AnimatedScore } from "@/components/guest/AnimatedScore";
+import { RevealReactionsBar } from "@/components/guest/RevealReactionsBar";
 
 const MAFIA_POWER: Record<MafiaRole, string> = {
   Mafia:
@@ -227,6 +232,9 @@ function ActiveGameCard({
     null
   );
   const [voteError, setVoteError] = useState("");
+  const [suspenseActive, setSuspenseActive] = useState(false);
+  const prevRevealedRef = useRef(activeGame.isRevealed);
+  const prevSrKeyRef = useRef(`${activeGame.sessionId}:${activeGame.roundNumber}`);
 
   const showPrivateCard = holding || pinned;
   const { game } = activeGame;
@@ -437,6 +445,38 @@ function ActiveGameCard({
   })();
 
   const isImpostorSelf = Boolean(activeGame.impostorCard?.isImpostor);
+  const isMafiaNight =
+    isMafiaZeroHost && activeGame.mafiaState?.phase === "night";
+  const isMafiaDay =
+    isMafiaZeroHost && activeGame.mafiaState?.phase === "day_vote";
+  const showReactionsBar =
+    (!suspenseActive && activeGame.isRevealed && isVotingGame) ||
+    activeGame.mafiaState?.phase === "game_over" ||
+    activeGame.charadesState?.status === "match_over" ||
+    activeGame.triviaState?.status === "match_over";
+
+  useEffect(() => {
+    const srKey = `${activeGame.sessionId}:${activeGame.roundNumber}`;
+    const wasSameRound = prevSrKeyRef.current === srKey;
+    const wasRevealed = prevRevealedRef.current;
+    prevSrKeyRef.current = srKey;
+    prevRevealedRef.current = activeGame.isRevealed;
+
+    if (
+      wasSameRound &&
+      !wasRevealed &&
+      activeGame.isRevealed &&
+      isVotingGame
+    ) {
+      const startTimer = window.setTimeout(() => setSuspenseActive(true), 0);
+      const endTimer = window.setTimeout(() => setSuspenseActive(false), 850);
+      return () => {
+        window.clearTimeout(startTimer);
+        window.clearTimeout(endTimer);
+      };
+    }
+    return undefined;
+  }, [activeGame.isRevealed, activeGame.roundNumber, activeGame.sessionId, isVotingGame]);
 
   return (
     <motion.div
@@ -444,9 +484,13 @@ function ActiveGameCard({
       initial={{ opacity: 0, y: 8, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      className="relative rounded-2xl bg-white text-[#111827] border border-[#0E2A1F]/20 p-5 space-y-4 shadow-sm"
+      className={`relative rounded-2xl border p-5 space-y-4 shadow-sm transition-colors duration-500 ${
+        isMafiaNight
+          ? "bg-[#0B132B] text-white border-indigo-400/35"
+          : "bg-white text-[#111827] border-[#0E2A1F]/20"
+      }`}
     >
-      {(activeGame.isRevealed ||
+      {((!suspenseActive && activeGame.isRevealed) ||
         activeGame.mafiaState?.phase === "game_over" ||
         activeGame.charadesState?.status === "match_over" ||
         activeGame.triviaState?.status === "match_over") && (
@@ -456,10 +500,22 @@ function ActiveGameCard({
       )}
 
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-[#0E2A1F] px-3 py-1 text-xs font-semibold">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          Live Game
-        </span>
+        {isMafiaNight ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/25 border border-indigo-400/40 text-indigo-100 px-3 py-1 text-xs font-semibold">
+            <Moon className="h-3.5 w-3.5 text-amber-300" />
+            Night Phase
+          </span>
+        ) : isMafiaDay ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1 text-xs font-semibold">
+            <Sun className="h-3.5 w-3.5 text-amber-600" />
+            Daylight · Debate
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-[#0E2A1F] px-3 py-1 text-xs font-semibold">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            Live Game
+          </span>
+        )}
         <div className="flex items-center gap-2">
           {remainingMs !== null &&
             (!activeGame.isRevealed || isTriviaRace) &&
@@ -477,7 +533,11 @@ function ActiveGameCard({
           {isMafiaZeroHost &&
             activeGame.mafiaState &&
             activeGame.mafiaState.phase !== "game_over" && (
-              <span className="text-xs font-medium text-[#6B7280] tabular-nums">
+              <span
+                className={`text-xs font-medium tabular-nums ${
+                  isMafiaNight ? "text-indigo-200" : "text-[#6B7280]"
+                }`}
+              >
                 {activeGame.mafiaState.submittedCount} /{" "}
                 {activeGame.mafiaState.totalNeeded}
               </span>
@@ -486,12 +546,33 @@ function ActiveGameCard({
       </div>
 
       <div>
-        <h2 className="font-display text-xl font-bold tracking-tight text-[#111827]">
+        <h2
+          className={`font-display text-xl font-bold tracking-tight ${
+            isMafiaNight ? "text-white" : "text-[#111827]"
+          }`}
+        >
           {game.name}
         </h2>
-        <p className="text-xs text-[#6B7280] mt-1 leading-relaxed">
+        <p
+          className={`text-xs mt-1 leading-relaxed ${
+            isMafiaNight ? "text-indigo-200/85" : "text-[#6B7280]"
+          }`}
+        >
           {game.instructions}
         </p>
+
+        {suspenseActive && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="mt-3 rounded-xl bg-[#0E2A1F] text-white px-4 py-3 text-center flex items-center justify-center gap-2"
+          >
+            <Sparkles className="h-4 w-4 text-amber-300 animate-spin" />
+            <span className="font-display text-sm font-bold tracking-wide">
+              Revealing results...
+            </span>
+          </motion.div>
+        )}
         {voteError && (
           <p className="mt-2 text-xs font-medium text-red-600" role="alert">
             {voteError}
@@ -1382,7 +1463,11 @@ function ActiveGameCard({
                   <div className="pt-1 flex flex-col items-center gap-1.5">
                     {activeGame.mafiaState.waitingOnNames &&
                       activeGame.mafiaState.waitingOnNames.length > 0 && (
-                        <p className="text-[11px] font-medium text-[#6B7280] text-center">
+                        <p
+                          className={`text-[11px] font-medium text-center ${
+                            isMafiaNight ? "text-indigo-200" : "text-[#6B7280]"
+                          }`}
+                        >
                           Waiting on:{" "}
                           {activeGame.mafiaState.waitingOnNames.join(", ")}
                         </p>
@@ -1397,7 +1482,11 @@ function ActiveGameCard({
                           onClick={() =>
                             void submitChoice("mafia:force_advance", true)
                           }
-                          className="text-[11px] font-semibold text-[#4B5563] underline hover:text-[#0E2A1F] cursor-pointer"
+                          className={`text-[11px] font-semibold underline cursor-pointer ${
+                            isMafiaNight
+                              ? "text-indigo-100 hover:text-white"
+                              : "text-[#4B5563] hover:text-[#0E2A1F]"
+                          }`}
                         >
                           Continue (someone AFK?)
                         </button>
@@ -1460,9 +1549,10 @@ function ActiveGameCard({
                           />
                           {tp.teamName}
                         </span>
-                        <span className="font-mono font-bold text-[#0E2A1F] tabular-nums">
-                          {tp.score}
-                        </span>
+                        <AnimatedScore
+                          value={tp.score}
+                          className="font-mono font-bold text-[#0E2A1F]"
+                        />
                       </div>
                       <p className="text-[10px] text-[#6B7280] mt-0.5 tabular-nums">
                         {tp.wordsCompleted}/{tp.targetWords} words · {tp.actedCount}/{tp.totalMembers} acted
@@ -1834,9 +1924,11 @@ function ActiveGameCard({
                           <span>
                             #{idx + 1} {t.teamName}
                           </span>
-                          <span className="font-mono text-emerald-300">
-                            {t.totalPoints ?? 0} pts
-                          </span>
+                          <AnimatedScore
+                            value={t.totalPoints ?? 0}
+                            suffix=" pts"
+                            className="font-mono text-emerald-300"
+                          />
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-white/75">
                           <span>
@@ -1927,6 +2019,9 @@ function ActiveGameCard({
             </div>
           )
         ))}
+
+      {/* Live Floating Emoji Reactions */}
+      {showReactionsBar && <RevealReactionsBar dark={isMafiaNight} />}
     </motion.div>
   );
 }
@@ -2003,9 +2098,11 @@ function LiveStandingsCard({
                   {t.name}
                 </span>
               </div>
-              <span className="font-mono text-sm font-bold text-[#0E2A1F] tabular-nums">
-                {t.points} pts
-              </span>
+              <AnimatedScore
+                value={t.points}
+                suffix=" pts"
+                className="font-mono text-sm font-bold text-[#0E2A1F]"
+              />
             </div>
           ))}
         </div>
@@ -2024,9 +2121,11 @@ function LiveStandingsCard({
                   {p.displayName}
                 </span>
               </div>
-              <span className="font-mono text-sm font-bold text-[#0E2A1F] tabular-nums">
-                {p.points} pts
-              </span>
+              <AnimatedScore
+                value={p.points}
+                suffix=" pts"
+                className="font-mono text-sm font-bold text-[#0E2A1F]"
+              />
             </div>
           ))}
         </div>
