@@ -33,13 +33,17 @@ import {
   canAutoAdvanceRevealedRound,
   canForceRevealRound,
   computeTriviaAwards,
+  finalizeTriviaRace,
+  getCharadesCurrentPromptIndex,
   getEligibleVoters,
   getNextRoundReadyThreshold,
   getRevealPauseSeconds,
   getVoteDurationSeconds,
   handleCharadesAction,
+  handleTriviaRaceAction,
   initCharadesState,
   initMafiaState,
+  initTriviaRaceState,
   isAutoPilotVotingGame,
   resolveImpostorLastShotPhase,
   resolveImpostorVotePhase,
@@ -565,6 +569,30 @@ export class DemoFileRepository implements EventRepository {
         }
       }
       logActivity(state, "guest", guest.displayName, "checked_in_at_park");
+      // Auto-drop latecomers cleanly into the smallest revealed team
+      const hasRevealedTeam = state.teams.some((t) => t.isRevealed);
+      const alreadyInTeam = state.teamMembers.some((m) => m.guestId === guest.id);
+      if (hasRevealedTeam && !alreadyInTeam) {
+        const smallestTeamId = findSmallestTeamId(
+          state.teams.filter((t) => t.isRevealed),
+          state.teamMembers
+        );
+        if (smallestTeamId) {
+          state.teamMembers.push({
+            id: crypto.randomUUID(),
+            eventId: state.event.id,
+            teamId: smallestTeamId,
+            guestId: guest.id,
+            isLocked: false,
+          });
+          const teamName =
+            state.teams.find((t) => t.id === smallestTeamId)?.name ?? "Team";
+          logActivity(state, "system", "Auto-Pilot", "latecomer_auto_dropped_in_team", {
+            guest: guest.displayName,
+            team: teamName,
+          });
+        }
+      }
       persistState(state);
     }
     return { ok: true, guest };
@@ -1965,8 +1993,29 @@ export class DemoFileRepository implements EventRepository {
       return { ok: true };
     }
 
-    // Zero-Host Trivia team answer lock-in
+    // Zero-Host Knowledge Rival (4-Min, 30-Q Captain Huddle Race)
     if (game.slug === "lagos_trivia") {
+      if (
+        trimmedChoice === "trivia:claim_captain" ||
+        session.roundState.trivia?.status !== undefined
+      ) {
+        const revealedTeams = buildTeamDTOs(state).filter((t) => t.isRevealed);
+        const tRes = handleTriviaRaceAction({
+          game,
+          roundState: session.roundState,
+          guestId,
+          choice: trimmedChoice,
+          teams: revealedTeams,
+          guests: state.guests,
+          includeSpicyPrompts: state.event.includeSpicyPrompts,
+        });
+        if (!tRes.ok) return tRes;
+        session.roundState = tRes.nextRoundState;
+        pushAwards(tRes.scoreAwards);
+        persistState(state);
+        return { ok: true };
+      }
+      // Legacy fallback for pre-race session
       const letter = trimmedChoice.toUpperCase();
       if (!["A", "B", "C", "D"].includes(letter)) {
         return { ok: false, error: "Pick A, B, C, or D.", status: 400 };
@@ -1993,7 +2042,7 @@ export class DemoFileRepository implements EventRepository {
           };
         }
         const allLocked = revealedTeams.every((t) =>
-          Boolean(session.roundState.trivia?.teamAnswers[t.id])
+          Boolean(session.roundState.trivia?.teamAnswers?.[t.id])
         );
         if (allLocked) {
           const awards = computeTriviaAwards({
@@ -2103,7 +2152,7 @@ export class DemoFileRepository implements EventRepository {
     input: {
       sessionId: string;
       roundNumber: number;
-      phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades";
+      phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades" | "trivia";
       manual?: boolean;
     }
   ): Promise<
@@ -2176,9 +2225,29 @@ export class DemoFileRepository implements EventRepository {
         teams: revealedTeams,
         guests: state.guests,
         includeSpicyPrompts: state.event.includeSpicyPrompts,
+        fromTimerAdvance: true,
       });
       if (!cRes.ok) return { ok: true, noop: true };
       session.roundState = cRes.nextRoundState;
+      persistState(state);
+      return { ok: true, actionTaken: "revealed" };
+    }
+
+    if (input.phase === "trivia" && game.slug === "lagos_trivia") {
+      const trivia = session.roundState.trivia;
+      if (!trivia || trivia.status !== "racing" || !trivia.raceEndsAt) {
+        return { ok: true, noop: true };
+      }
+      if (Date.now() + 1500 < Date.parse(trivia.raceEndsAt)) {
+        return { ok: true, noop: true };
+      }
+      const revealedTeams = buildTeamDTOs(state).filter((t) => t.isRevealed);
+      const fin = finalizeTriviaRace({
+        roundState: session.roundState,
+        teams: revealedTeams,
+      });
+      session.roundState = fin.nextRoundState;
+      pushAwards(fin.scoreAwards);
       persistState(state);
       return { ok: true, actionTaken: "revealed" };
     }
@@ -2337,6 +2406,13 @@ export class DemoFileRepository implements EventRepository {
         status: 403,
       };
     }
+    if (!guest.checkedInAt) {
+      return {
+        ok: false,
+        error: "Check in at Ndubuisi Kanu Park first to start a game!",
+        status: 403,
+      };
+    }
     const existingActive = state.gameSessions.find(
       (s) => s.status === "active"
     );
@@ -2350,6 +2426,18 @@ export class DemoFileRepository implements EventRepository {
     const game = state.games.find((g) => g.id === gameId);
     if (!game) {
       return { ok: false, error: "Game not found.", status: 404 };
+    }
+    if (game.slug === "charades" || game.slug === "lagos_trivia") {
+      const activeRevealedTeams = buildTeamDTOs(state).filter(
+        (t) => t.isRevealed && t.members.length > 0
+      );
+      if (activeRevealedTeams.length === 0) {
+        return {
+          ok: false,
+          error: "Reveal permanent Teams first before starting a team game!",
+          status: 409,
+        };
+      }
     }
     await this.mutateGameSession(guest.displayName, {
       action: "start",
@@ -2407,10 +2495,22 @@ export class DemoFileRepository implements EventRepository {
       const autoPilot = input.autoPilot ?? isAutoPilotVotingGame(game.slug);
       const timers = buildNextRoundTimers(game.slug, autoPilot);
 
+      const revealedTeams =
+        game.slug === "charades"
+          ? buildTeamDTOs(state).filter((t) => t.isRevealed)
+          : [];
       const charadesInit =
         game.slug === "charades"
-          ? initCharadesState(startVisiblePrompts.length)
+          ? initCharadesState(startVisiblePrompts.length, revealedTeams)
           : undefined;
+      const firstCharadesTeam = revealedTeams.find((t) => t.members.length > 0);
+      const initialPromptIdx = charadesInit
+        ? getCharadesCurrentPromptIndex(
+            charadesInit,
+            firstCharadesTeam?.id ?? null,
+            0
+          )
+        : 0;
 
       state.gameSessions.unshift({
         id: crypto.randomUUID(),
@@ -2420,10 +2520,7 @@ export class DemoFileRepository implements EventRepository {
         winnerSummary: "",
         roundState: {
           roundNumber: 1,
-          promptIndex:
-            charadesInit?.deckOrder && charadesInit.deckOrder.length > 0
-              ? charadesInit.deckOrder[0]
-              : 0,
+          promptIndex: initialPromptIdx,
           spotlightGuestId:
             game.slug === "two_truths" ? defaultSpotlight : undefined,
           whoSaidItAuthorId: wsi?.authorId,
@@ -2442,7 +2539,8 @@ export class DemoFileRepository implements EventRepository {
           rolesByGuestId: roles,
           mafia,
           charades: charadesInit,
-          trivia: game.slug === "lagos_trivia" ? { teamAnswers: {} } : undefined,
+          trivia:
+            game.slug === "lagos_trivia" ? initTriviaRaceState() : undefined,
           impostorTopic,
           impostorCategoryHint,
           impostorIds,

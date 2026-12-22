@@ -39,18 +39,25 @@ import {
   buildNextRoundTimers,
   canAutoAdvanceRevealedRound,
   canForceRevealRound,
+  CHARADES_WORDS_PER_ACTOR,
+  CHARADES_WORDS_PER_TEAM,
   computeRoundScoreAwards,
   computeTriviaAwards,
   countEligibleResponses,
+  finalizeTriviaRace,
+  getCharadesCurrentPromptIndex,
   getNextRoundReadyThreshold,
   getVoteDurationSeconds,
   handleCharadesAction,
+  handleTriviaRaceAction,
   initCharadesState,
   initMafiaState,
+  initTriviaRaceState,
   resolveImpostorLastShotPhase,
   resolveImpostorVotePhase,
   shouldAutoRevealRound,
   submitMafiaAction,
+  TRIVIA_SPEED_BONUS_POINTS,
   usesManualReadyNext,
 } from "../src/lib/game-autopilot";
 import { CURATED_SECRET_MISSIONS } from "../src/lib/data/games-library";
@@ -1066,8 +1073,25 @@ test("10-game library removes #10/#11 and upgrades prompt depths cleanly", () =>
     "Every Impostor word must include a categoryHint"
   );
   assert.equal(bySlug.get("real_talk_swap")?.prompts.length, 15);
-  assert.equal(bySlug.get("charades")?.prompts.length, 24);
-  assert.equal(bySlug.get("lagos_trivia")?.prompts.length, 25);
+  assert.equal(bySlug.get("charades")?.prompts.length, 40);
+  assert.equal(bySlug.get("lagos_trivia")?.prompts.length, 30);
+  assert.equal(bySlug.get("lagos_trivia")?.name, "Knowledge Rival");
+  assert.equal(
+    isLegacySeededGame({
+      slug: "charades",
+      name: "Charades",
+      prompts: bySlug.get("charades")!.prompts.slice(0, 24),
+    }),
+    true
+  );
+  assert.equal(
+    isLegacySeededGame({
+      slug: "lagos_trivia",
+      name: "General Knowledge & Crew Trivia",
+      prompts: bySlug.get("lagos_trivia")!.prompts.slice(0, 25),
+    }),
+    true
+  );
   // Ensure Flux lore questions are spread evenly (6 total, never clustered consecutively)
   const triviaPrompts = bySlug.get("lagos_trivia")!.prompts;
   const fluxIndices = triviaPrompts
@@ -1388,10 +1412,11 @@ test("Zero-Host Mafia runs Peek -> Night (save & clue) -> Day Vote -> Game Over 
   assert.ok(finalAwards.some((a) => a.guestId === v1.id && a.points === 25));
 });
 
-test("Zero-Host Charades prevents self-scoring and hides prompt from non-actors", () => {
+test("Zero-Host Charades 45s relay uses disjoint 20-word decks, Opposing Referees, and hides words/feed from guessers", () => {
   const seed = createDemoSeedState();
-  const [a1, b1] = seed.guests.slice(0, 2);
+  const [a1, a2, b1, b2] = seed.guests.slice(0, 4);
   const chGame = seed.games.find((g) => g.slug === "charades")!;
+  assert.equal(chGame.prompts.length, 40);
   const teams = [
     {
       id: "team-a",
@@ -1399,7 +1424,10 @@ test("Zero-Host Charades prevents self-scoring and hides prompt from non-actors"
       color: "#111",
       isRevealed: true,
       sortOrder: 0,
-      members: [{ guestId: a1.id, displayName: a1.displayName, nickname: "", isLocked: false }],
+      members: [
+        { guestId: a1.id, displayName: a1.displayName, nickname: "", isLocked: false },
+        { guestId: a2.id, displayName: a2.displayName, nickname: "", isLocked: false },
+      ],
     },
     {
       id: "team-b",
@@ -1407,53 +1435,96 @@ test("Zero-Host Charades prevents self-scoring and hides prompt from non-actors"
       color: "#222",
       isRevealed: true,
       sortOrder: 1,
-      members: [{ guestId: b1.id, displayName: b1.displayName, nickname: "", isLocked: false }],
+      members: [
+        { guestId: b1.id, displayName: b1.displayName, nickname: "", isLocked: false },
+        { guestId: b2.id, displayName: b2.displayName, nickname: "", isLocked: false },
+      ],
     },
   ];
-  const guestsById = new Map([a1, b1].map((g) => [g.id, g]));
-  const initCh = initCharadesState(chGame.prompts.length);
-  assert.equal(initCh.deckOrder?.length, chGame.prompts.length);
-  assert.equal(new Set(initCh.deckOrder).size, chGame.prompts.length);
-  let rs = {
+  const guests = [a1, a2, b1, b2];
+  const guestsById = new Map(guests.map((g) => [g.id, g]));
+  const initCh = initCharadesState(chGame.prompts.length, teams);
+  const deckA = initCh.teamDecks?.["team-a"] ?? [];
+  const deckB = initCh.teamDecks?.["team-b"] ?? [];
+  assert.equal(deckA.length, CHARADES_WORDS_PER_TEAM);
+  assert.equal(deckB.length, CHARADES_WORDS_PER_TEAM);
+  assert.equal(deckA.filter((idx) => deckB.includes(idx)).length, 0);
+
+  let rs: import("../src/lib/types").GameRoundState = {
     roundNumber: 1,
-    promptIndex: initCh.deckOrder![0],
+    promptIndex: getCharadesCurrentPromptIndex(initCh, "team-a", 0),
     isRevealed: false,
     responses: {},
     charades: initCh,
   };
 
   // Active team member claims actor role
+  const t0 = Date.now();
   const claim = handleCharadesAction({
     game: chGame,
     roundState: rs,
     guestId: a1.id,
     choice: "charades:claim",
     teams,
-    guests: [a1, b1],
+    guests,
     includeSpicyPrompts: true,
+    nowMs: t0,
   });
   assert.equal(claim.ok, true);
-  if (claim.ok) rs = claim.nextRoundState as typeof rs;
+  if (claim.ok) rs = claim.nextRoundState;
 
-  // Actor sees prompt; opposing player does NOT
-  const actorDto = sanitizeActiveGameDTO({
-    session: { id: "s-ch", eventId: seed.event.id, gameId: chGame.id, status: "active", winnerSummary: "", roundState: rs, startedAt: "", endedAt: null },
+  // Actor skips first word -> word moves to back of Team A's deck
+  const firstPromptIdx = rs.charades!.teamDecks!["team-a"][0];
+  const skipRes = handleCharadesAction({
     game: chGame,
-    includeSpicyPrompts: true,
-    guestsById,
-    currentGuestId: a1.id,
+    roundState: rs,
+    guestId: a1.id,
+    choice: "charades:skip",
     teams,
-  });
-  const oppDto = sanitizeActiveGameDTO({
-    session: { id: "s-ch", eventId: seed.event.id, gameId: chGame.id, status: "active", winnerSummary: "", roundState: rs, startedAt: "", endedAt: null },
-    game: chGame,
+    guests,
     includeSpicyPrompts: true,
-    guestsById,
-    currentGuestId: b1.id,
-    teams,
+    nowMs: t0 + 1000,
   });
+  assert.equal(skipRes.ok, true);
+  if (skipRes.ok) {
+    rs = skipRes.nextRoundState;
+    const deckAfterSkip = rs.charades!.teamDecks!["team-a"];
+    assert.equal(deckAfterSkip[deckAfterSkip.length - 1], firstPromptIdx);
+  }
+
+  // Actor AND Opposing Referee see secretPrompt; Active-team guesser sees NULL and NO feed!
+  const makeDto = (gid: string) =>
+    sanitizeActiveGameDTO({
+      session: { id: "s-ch", eventId: seed.event.id, gameId: chGame.id, status: "active", winnerSummary: "", roundState: rs, startedAt: "", endedAt: null },
+      game: chGame,
+      includeSpicyPrompts: true,
+      guestsById,
+      currentGuestId: gid,
+      teams,
+    });
+  const actorDto = makeDto(a1.id);
+  const guesserDto = makeDto(a2.id);
+  const oppDto = makeDto(b1.id);
   assert.ok(actorDto?.charadesState?.secretPrompt);
-  assert.equal(oppDto?.charadesState?.secretPrompt, null);
+  assert.equal(guesserDto?.charadesState?.secretPrompt, null);
+  assert.equal(guesserDto?.charadesState?.opposingLiveFeed, undefined);
+  assert.equal(actorDto?.charadesState?.opposingLiveFeed, undefined);
+  assert.ok(oppDto?.charadesState?.secretPrompt);
+  assert.equal(oppDto?.charadesState?.secretPrompt, actorDto?.charadesState?.secretPrompt);
+  assert.equal(oppDto?.charadesState?.opposingLiveFeed?.length, 1);
+
+  // Early manual timeout is REJECTED
+  const earlyTimeout = handleCharadesAction({
+    game: chGame,
+    roundState: rs,
+    guestId: b1.id,
+    choice: "charades:timeout",
+    teams,
+    guests,
+    includeSpicyPrompts: true,
+    nowMs: t0 + 5000,
+  });
+  assert.equal(earlyTimeout.ok, false);
 
   // Actor CANNOT score their own team
   const badConfirm = handleCharadesAction({
@@ -1462,32 +1533,186 @@ test("Zero-Host Charades prevents self-scoring and hides prompt from non-actors"
     guestId: a1.id,
     choice: "charades:got_it",
     teams,
-    guests: [a1, b1],
+    guests,
     includeSpicyPrompts: true,
+    nowMs: t0 + 6000,
   });
   assert.equal(badConfirm.ok, false);
 
-  // Opposing team confirms -> Team Alpha gets +10 team points
-  const goodConfirm = handleCharadesAction({
+  // Opposing team confirms 4 words -> Team Alpha earns 40 pts & turn completes
+  for (let i = 0; i < CHARADES_WORDS_PER_ACTOR; i += 1) {
+    const confirm = handleCharadesAction({
+      game: chGame,
+      roundState: rs,
+      guestId: b1.id,
+      choice: "charades:got_it",
+      teams,
+      guests,
+      includeSpicyPrompts: true,
+      nowMs: t0 + 7000 + i * 1000,
+    });
+    assert.equal(confirm.ok, true);
+    if (confirm.ok) {
+      rs = confirm.nextRoundState;
+      assert.equal(confirm.scoreAwards[0]?.teamId, "team-a");
+      assert.equal(confirm.scoreAwards[0]?.points, 10);
+    }
+  }
+  assert.equal(rs.charades?.status, "turn_result");
+  assert.equal(rs.charades?.teamScores?.["team-a"], 40);
+
+  // Next turn rotates to teammate a2 on Team Alpha first
+  const nextTurn = handleCharadesAction({
     game: chGame,
     roundState: rs,
-    guestId: b1.id,
-    choice: "charades:got_it",
+    guestId: a2.id,
+    choice: "charades:next_turn",
     teams,
-    guests: [a1, b1],
+    guests,
     includeSpicyPrompts: true,
   });
-  assert.equal(goodConfirm.ok, true);
-  if (goodConfirm.ok) {
-    assert.deepEqual(goodConfirm.scoreAwards, [
-      {
-        teamId: "team-a",
-        guestId: null,
-        points: 10,
-        note: `Charades: ${a1.displayName} nailed it!`,
-      },
-    ]);
+  assert.equal(nextTurn.ok, true);
+  if (nextTurn.ok) {
+    assert.equal(nextTurn.nextRoundState.charades?.status, "picking_actor");
+    assert.equal(nextTurn.nextRoundState.charades?.nextActorGuestId, a2.id);
+    assert.equal(nextTurn.nextRoundState.charades?.activeTeamIndex, 0);
   }
+});
+
+test("Knowledge Rival 4-min 30-question race enforces Captain taps and awards Speed Bonus", () => {
+  const seed = createDemoSeedState();
+  const [a1, a2, b1] = seed.guests.slice(0, 3);
+  const triviaGame = seed.games.find((g) => g.slug === "lagos_trivia")!;
+  assert.equal(triviaGame.name, "Knowledge Rival");
+  assert.equal(triviaGame.prompts.length, 30);
+
+  const teams = [
+    {
+      id: "team-a",
+      name: "Team Alpha",
+      color: "#111",
+      isRevealed: true,
+      sortOrder: 0,
+      members: [
+        { guestId: a1.id, displayName: a1.displayName, nickname: "", isLocked: false },
+        { guestId: a2.id, displayName: a2.displayName, nickname: "", isLocked: false },
+      ],
+    },
+    {
+      id: "team-b",
+      name: "Team Beta",
+      color: "#222",
+      isRevealed: true,
+      sortOrder: 1,
+      members: [
+        { guestId: b1.id, displayName: b1.displayName, nickname: "", isLocked: false },
+      ],
+    },
+  ];
+  const guests = [a1, a2, b1];
+  const guestsById = new Map(guests.map((g) => [g.id, g]));
+  let rs: import("../src/lib/types").GameRoundState = {
+    roundNumber: 1,
+    promptIndex: 0,
+    isRevealed: false,
+    responses: {},
+    trivia: initTriviaRaceState(),
+  };
+
+  // Both teams claim captains -> auto-starts 4-min race
+  const t0 = Date.now();
+  const cA = handleTriviaRaceAction({
+    game: triviaGame,
+    roundState: rs,
+    guestId: a1.id,
+    choice: "trivia:claim_captain",
+    teams,
+    guests,
+    includeSpicyPrompts: true,
+    nowMs: t0,
+  });
+  assert.equal(cA.ok, true);
+  if (cA.ok) rs = cA.nextRoundState;
+  assert.equal(rs.trivia?.status, "picking_captains");
+
+  const cB = handleTriviaRaceAction({
+    game: triviaGame,
+    roundState: rs,
+    guestId: b1.id,
+    choice: "trivia:claim_captain",
+    teams,
+    guests,
+    includeSpicyPrompts: true,
+    nowMs: t0 + 1000,
+  });
+  assert.equal(cB.ok, true);
+  if (cB.ok) rs = cB.nextRoundState;
+  assert.equal(rs.trivia?.status, "racing");
+
+  // Non-captain teammate CANNOT tap an answer
+  const nonCap = handleTriviaRaceAction({
+    game: triviaGame,
+    roundState: rs,
+    guestId: a2.id,
+    choice: "A",
+    teams,
+    guests,
+    includeSpicyPrompts: true,
+    nowMs: t0 + 2000,
+  });
+  assert.equal(nonCap.ok, false);
+
+  // Team Alpha finishes all 30 questions first with all correct answers
+  for (let i = 0; i < triviaGame.prompts.length; i += 1) {
+    const ans = triviaGame.prompts[i].answer ?? "A";
+    const r = handleTriviaRaceAction({
+      game: triviaGame,
+      roundState: rs,
+      guestId: a1.id,
+      choice: ans,
+      teams,
+      guests,
+      includeSpicyPrompts: true,
+      nowMs: t0 + 3000 + i * 1000,
+    });
+    assert.equal(r.ok, true);
+    if (r.ok) rs = r.nextRoundState;
+  }
+  assert.equal(rs.trivia?.teamProgress?.["team-a"]?.correctCount, 30);
+  assert.ok(rs.trivia?.teamProgress?.["team-a"]?.finishedAt);
+
+  // DTO confirms Team A is finished while Team B is still on question 1
+  const aDto = sanitizeActiveGameDTO({
+    session: { id: "s-tr", eventId: seed.event.id, gameId: triviaGame.id, status: "active", winnerSummary: "", roundState: rs, startedAt: "", endedAt: null },
+    game: triviaGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: a1.id,
+    teams,
+  });
+  const bDto = sanitizeActiveGameDTO({
+    session: { id: "s-tr", eventId: seed.event.id, gameId: triviaGame.id, status: "active", winnerSummary: "", roundState: rs, startedAt: "", endedAt: null },
+    game: triviaGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: b1.id,
+    teams,
+  });
+  assert.equal(aDto?.triviaState?.myTeamFinished, true);
+  assert.equal(bDto?.triviaState?.myCurrentQuestionIndex, 0);
+
+  // Finalize race -> Team Alpha wins with 300 + 20 Speed Bonus
+  const fin = finalizeTriviaRace({ roundState: rs, teams, nowMs: t0 + 240_000 });
+  assert.equal(fin.nextRoundState.trivia?.status, "match_over");
+  assert.deepEqual(fin.nextRoundState.trivia?.winnerTeamIds, ["team-a"]);
+  assert.ok(
+    fin.scoreAwards.some(
+      (a) => a.teamId === "team-a" && a.points === TRIVIA_SPEED_BONUS_POINTS
+    )
+  );
+  assert.ok(
+    fin.scoreAwards.some((a) => a.teamId === "team-a" && a.points === 300)
+  );
 });
 
 test("Zero-Host Trivia awards +10 team points strictly to the correct team", () => {

@@ -1,4 +1,5 @@
 import type {
+  CharadesFeedItem,
   CharadesRoundState,
   GameRecord,
   GameRoundState,
@@ -7,6 +8,8 @@ import type {
   MafiaRole,
   SongSubmissionRecord,
   TeamWithMembersDTO,
+  TriviaRoundState,
+  TriviaTeamProgress,
 } from "./types";
 import {
   computeImpostorRoundAwards,
@@ -23,17 +26,21 @@ export const AUTO_PILOT_VOTING_SLUGS = new Set([
   "who_dropped_track",
   "two_truths",
   "impostor",
-  "lagos_trivia",
 ]);
 
 export const AUTO_PILOT_VOTE_SECONDS = 40;
-export const AUTO_PILOT_TRIVIA_SECONDS = 20;
+export const AUTO_PILOT_TRIVIA_SECONDS = 240;
+export const TRIVIA_RACE_SECONDS = 240;
+export const TRIVIA_SPEED_BONUS_POINTS = 20;
+export const TRIVIA_SPEED_BONUS_MIN_CORRECT = 10;
 export const AUTO_PILOT_REVEAL_PAUSE_SECONDS = 10;
 export const IMPOSTOR_LAST_SHOT_SECONDS = 25;
 export const MAFIA_PEEK_SECONDS = 30;
 export const MAFIA_NIGHT_SECONDS = 30;
 export const MAFIA_DAY_VOTE_SECONDS = 120;
-export const CHARADES_TURN_SECONDS = 60;
+export const CHARADES_TURN_SECONDS = 45;
+export const CHARADES_WORDS_PER_ACTOR = 4;
+export const CHARADES_WORDS_PER_TEAM = 20;
 
 export interface ScoreAwardEntry {
   guestId?: string | null;
@@ -986,7 +993,7 @@ export function advanceMafiaPhase(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Zero-Host Charades Helpers
+// Zero-Host Charades Helpers (45s Relay + Opposing Referees + 4 Words/Actor)
 // ---------------------------------------------------------------------------
 export function buildShuffledDeckOrder(length: number): number[] {
   const order = Array.from({ length }, (_, i) => i);
@@ -997,41 +1004,108 @@ export function buildShuffledDeckOrder(length: number): number[] {
   return order;
 }
 
-export function initCharadesState(promptCount = 0): CharadesRoundState {
+export function getCharadesCurrentPromptIndex(
+  charades: CharadesRoundState,
+  activeTeamId: string | null,
+  fallbackIndex = 0
+): number {
+  if (activeTeamId && charades.teamDecks?.[activeTeamId]) {
+    const deck = charades.teamDecks[activeTeamId];
+    const cursor = charades.teamCursors?.[activeTeamId] ?? 0;
+    if (deck.length > 0) {
+      return deck[Math.min(cursor, deck.length - 1)] ?? fallbackIndex;
+    }
+  }
+  if (charades.deckOrder && charades.deckOrder.length > 0) {
+    const cursor = charades.deckCursor ?? 0;
+    return charades.deckOrder[cursor % charades.deckOrder.length] ?? fallbackIndex;
+  }
+  return fallbackIndex;
+}
+
+export function initCharadesState(
+  promptCount = 0,
+  teams: TeamWithMembersDTO[] = []
+): CharadesRoundState {
+  const ordered = buildShuffledDeckOrder(promptCount);
+  const nonEmptyTeams = [...teams]
+    .filter((t) => t.members.length > 0)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const teamDecks: Record<string, number[]> = {};
+  const teamCursors: Record<string, number> = {};
+  const teamScores: Record<string, number> = {};
+  const teamWordsGuessed: Record<string, number> = {};
+  const actedGuestIdsByTeam: Record<string, string[]> = {};
+
+  if (nonEmptyTeams.length > 0 && ordered.length > 0) {
+    const perTeamSize = Math.min(
+      CHARADES_WORDS_PER_TEAM,
+      Math.max(1, Math.floor(ordered.length / nonEmptyTeams.length))
+    );
+    nonEmptyTeams.forEach((team, idx) => {
+      const start = idx * perTeamSize;
+      const slice = ordered.slice(start, start + perTeamSize);
+      teamDecks[team.id] =
+        slice.length > 0
+          ? slice
+          : buildShuffledDeckOrder(promptCount).slice(0, CHARADES_WORDS_PER_TEAM);
+      teamCursors[team.id] = 0;
+      teamScores[team.id] = 0;
+      teamWordsGuessed[team.id] = 0;
+      actedGuestIdsByTeam[team.id] = [];
+    });
+  }
+
+  const firstTeam = nonEmptyTeams[0] ?? null;
+  const firstActor = firstTeam?.members[0]?.guestId ?? null;
+
   return {
     activeTeamIndex: 0,
     actorGuestId: null,
+    nextActorGuestId: firstActor,
+    actorWordsCompleted: 0,
     turnEndsAt: null,
     status: "picking_actor",
-    deckOrder: promptCount > 0 ? buildShuffledDeckOrder(promptCount) : undefined,
+    deckOrder: ordered,
     deckCursor: 0,
+    teamDecks,
+    teamCursors,
+    teamScores,
+    teamWordsGuessed,
+    actedGuestIdsByTeam,
+    completedTeamIds: [],
+    turnFeed: [],
+    pointsAwarded: false,
   };
 }
 
-function advanceCharadesDeck(
+function finalizeCharadesMatch(
+  roundState: GameRoundState,
   charades: CharadesRoundState,
-  currentPromptIndex: number,
-  promptCount: number
-): { promptIndex: number; deckOrder: number[]; deckCursor: number } {
-  if (promptCount <= 0) {
-    return { promptIndex: 0, deckOrder: [], deckCursor: 0 };
+  activeTeams: TeamWithMembersDTO[]
+): GameRoundState {
+  const scores = charades.teamScores ?? {};
+  let maxScore = -1;
+  for (const t of activeTeams) {
+    const sc = scores[t.id] ?? 0;
+    if (sc > maxScore) maxScore = sc;
   }
-  let order =
-    charades.deckOrder && charades.deckOrder.length === promptCount
-      ? [...charades.deckOrder]
-      : buildShuffledDeckOrder(promptCount);
-  let cursor = (charades.deckCursor ?? 0) + 1;
-  if (cursor >= order.length) {
-    order = buildShuffledDeckOrder(promptCount);
-    if (order.length > 1 && order[0] === currentPromptIndex) {
-      [order[0], order[1]] = [order[1], order[0]];
-    }
-    cursor = 0;
-  }
+  const winnerTeamIds = activeTeams
+    .filter((t) => (scores[t.id] ?? 0) === maxScore)
+    .map((t) => t.id);
+
   return {
-    promptIndex: order[cursor],
-    deckOrder: order,
-    deckCursor: cursor,
+    ...roundState,
+    charades: {
+      ...charades,
+      actorGuestId: null,
+      nextActorGuestId: null,
+      turnEndsAt: null,
+      status: "match_over",
+      winnerTeamIds,
+      pointsAwarded: true,
+    },
   };
 }
 
@@ -1044,6 +1118,7 @@ export function handleCharadesAction(params: {
   guests: GuestRecord[];
   includeSpicyPrompts: boolean;
   nowMs?: number;
+  fromTimerAdvance?: boolean;
 }):
   | {
       ok: true;
@@ -1060,9 +1135,16 @@ export function handleCharadesAction(params: {
     guests,
     includeSpicyPrompts,
     nowMs = Date.now(),
+    fromTimerAdvance = false,
   } = params;
-  const charades = roundState.charades ?? initCharadesState();
-  const revealedTeams = [...teams].sort((a, b) => a.sortOrder - b.sortOrder);
+  const visiblePrompts = game.prompts.filter(
+    (p) => includeSpicyPrompts || p.tag !== "spicy"
+  );
+  const revealedTeams = [...teams]
+    .filter((t) => t.members.length > 0)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const charades =
+    roundState.charades ?? initCharadesState(visiblePrompts.length, revealedTeams);
   const teamCount = revealedTeams.length;
   const activeTeam =
     teamCount > 0 ? revealedTeams[charades.activeTeamIndex % teamCount] : null;
@@ -1071,11 +1153,22 @@ export function handleCharadesAction(params: {
   );
   const guestName =
     guests.find((g) => g.id === guestId)?.displayName ?? "Player";
-  const visiblePrompts = game.prompts.filter(
-    (p) => includeSpicyPrompts || p.tag !== "spicy"
+
+  if (!fromTimerAdvance && teamCount > 0 && !guestTeam) {
+    return {
+      ok: false,
+      error: "Wait to be dropped into a team first!",
+      status: 403,
+    };
+  }
+
+  const currentPromptIdx = getCharadesCurrentPromptIndex(
+    charades,
+    activeTeam?.id ?? null,
+    roundState.promptIndex
   );
   const currentPromptText =
-    visiblePrompts[roundState.promptIndex % Math.max(1, visiblePrompts.length)]
+    visiblePrompts[currentPromptIdx % Math.max(1, visiblePrompts.length)]
       ?.text ?? "Act it out!";
 
   if (choice === "charades:claim") {
@@ -1085,21 +1178,33 @@ export function handleCharadesAction(params: {
     if (activeTeam && guestTeam && guestTeam.id !== activeTeam.id) {
       return {
         ok: false,
-        error: `Wait for ${activeTeam.name} to pick their actor!`,
+        error: `Wait for ${activeTeam.name} to step up!`,
         status: 403,
       };
     }
+    const activeTeamId = activeTeam?.id ?? null;
+    const promptIdx = getCharadesCurrentPromptIndex(
+      charades,
+      activeTeamId,
+      roundState.promptIndex
+    );
     return {
       ok: true,
       nextRoundState: {
         ...roundState,
+        promptIndex: promptIdx,
         charades: {
           ...charades,
           actorGuestId: guestId,
+          actorWordsCompleted: 0,
           status: "acting",
           turnEndsAt: new Date(
             nowMs + CHARADES_TURN_SECONDS * 1000
           ).toISOString(),
+          turnFeed: [],
+          lastOutcome: undefined,
+          lastTurnPoints: undefined,
+          lastTurnGuessedCount: undefined,
         },
       },
       scoreAwards: [],
@@ -1110,21 +1215,70 @@ export function handleCharadesAction(params: {
     if (charades.status !== "acting" || charades.actorGuestId !== guestId) {
       return { ok: false, error: "Only the active actor can skip.", status: 403 };
     }
-    const nextDeck = advanceCharadesDeck(
-      charades,
-      roundState.promptIndex,
-      visiblePrompts.length
-    );
+    const actorName =
+      guests.find((g) => g.id === charades.actorGuestId)?.displayName ??
+      guestName;
+    const activeTeamId = activeTeam?.id ?? null;
+    const nextFeed: CharadesFeedItem[] = [
+      ...(charades.turnFeed ?? []),
+      {
+        promptText: currentPromptText,
+        outcome: "skipped",
+        actorName,
+        teamId: activeTeamId ?? "solo",
+      },
+    ];
+
+    if (activeTeamId && charades.teamDecks?.[activeTeamId]) {
+      const deck = [...charades.teamDecks[activeTeamId]];
+      const cursor = Math.min(
+        charades.teamCursors?.[activeTeamId] ?? 0,
+        Math.max(0, deck.length - 1)
+      );
+      if (deck.length > 1) {
+        const [skippedIdx] = deck.splice(cursor, 1);
+        deck.push(skippedIdx);
+      }
+      const nextPromptIdx = deck[cursor] ?? currentPromptIdx;
+      return {
+        ok: true,
+        nextRoundState: {
+          ...roundState,
+          promptIndex: nextPromptIdx,
+          charades: {
+            ...charades,
+            teamDecks: {
+              ...charades.teamDecks,
+              [activeTeamId]: deck,
+            },
+            turnFeed: nextFeed,
+          },
+        },
+        scoreAwards: [],
+      };
+    }
+
+    const fallbackDeck = [
+      ...(charades.deckOrder && charades.deckOrder.length > 0
+        ? charades.deckOrder
+        : buildShuffledDeckOrder(visiblePrompts.length)),
+    ];
+    const cursor = charades.deckCursor ?? 0;
+    if (fallbackDeck.length > 1) {
+      const [skippedIdx] = fallbackDeck.splice(cursor % fallbackDeck.length, 1);
+      fallbackDeck.push(skippedIdx);
+    }
+    const nextPromptIdx =
+      fallbackDeck[cursor % Math.max(1, fallbackDeck.length)] ?? currentPromptIdx;
     return {
       ok: true,
       nextRoundState: {
         ...roundState,
-        promptIndex: nextDeck.promptIndex,
+        promptIndex: nextPromptIdx,
         charades: {
           ...charades,
-          deckOrder: nextDeck.deckOrder,
-          deckCursor: nextDeck.deckCursor,
-          lastOutcome: "skipped",
+          deckOrder: fallbackDeck,
+          turnFeed: nextFeed,
         },
       },
       scoreAwards: [],
@@ -1151,41 +1305,114 @@ export function handleCharadesAction(params: {
       };
     }
 
+    const actorId = charades.actorGuestId;
     const actorName =
-      guests.find((g) => g.id === charades.actorGuestId)?.displayName ??
-      guestName;
+      guests.find((g) => g.id === actorId)?.displayName ?? guestName;
+    const activeTeamId = activeTeam?.id ?? null;
+
     const scoreAwards: ScoreAwardEntry[] = activeTeam
       ? [
           {
             teamId: activeTeam.id,
             guestId: null,
             points: 10,
-            note: `Charades: ${actorName} nailed it!`,
+            note: `Charades: ${actorName} got "${currentPromptText}"`,
           },
         ]
-      : charades.actorGuestId
+      : actorId
       ? [
           {
             teamId: null,
-            guestId: charades.actorGuestId,
+            guestId: actorId,
             points: 10,
-            note: "Charades guessed!",
+            note: `Charades: "${currentPromptText}"`,
           },
         ]
       : [];
+
+    const nextWordsThisTurn = (charades.actorWordsCompleted ?? 0) + 1;
+    const nextFeed: CharadesFeedItem[] = [
+      ...(charades.turnFeed ?? []),
+      {
+        promptText: currentPromptText,
+        outcome: "guessed",
+        actorName,
+        teamId: activeTeamId ?? "solo",
+      },
+    ];
+
+    const nextTeamScores = { ...(charades.teamScores ?? {}) };
+    const nextTeamWordsGuessed = { ...(charades.teamWordsGuessed ?? {}) };
+    const nextTeamCursors = { ...(charades.teamCursors ?? {}) };
+    let deckExhausted = false;
+    let nextPromptIdx = roundState.promptIndex;
+
+    if (activeTeamId) {
+      nextTeamScores[activeTeamId] = (nextTeamScores[activeTeamId] ?? 0) + 10;
+      nextTeamWordsGuessed[activeTeamId] =
+        (nextTeamWordsGuessed[activeTeamId] ?? 0) + 1;
+      const nextCursor = (nextTeamCursors[activeTeamId] ?? 0) + 1;
+      nextTeamCursors[activeTeamId] = nextCursor;
+      const deckLen = charades.teamDecks?.[activeTeamId]?.length ?? 0;
+      if (nextCursor >= deckLen && deckLen > 0) {
+        deckExhausted = true;
+      } else if (deckLen > 0) {
+        nextPromptIdx = charades.teamDecks![activeTeamId][nextCursor];
+      }
+    } else {
+      const nextCursor = (charades.deckCursor ?? 0) + 1;
+      const deck = charades.deckOrder ?? [];
+      if (deck.length > 0) {
+        nextPromptIdx = deck[nextCursor % deck.length];
+      }
+    }
+
+    const reachedActorLimit = nextWordsThisTurn >= CHARADES_WORDS_PER_ACTOR;
+    const reachedTeamLimit = Boolean(
+      activeTeamId &&
+        (nextTeamWordsGuessed[activeTeamId] ?? 0) >= CHARADES_WORDS_PER_TEAM
+    );
+    const shouldEndTurn = reachedActorLimit || reachedTeamLimit || deckExhausted;
+
+    const nextActedMap = { ...(charades.actedGuestIdsByTeam ?? {}) };
+    if (shouldEndTurn && activeTeamId && actorId) {
+      const existing = nextActedMap[activeTeamId] ?? [];
+      nextActedMap[activeTeamId] = existing.includes(actorId)
+        ? existing
+        : [...existing, actorId];
+    }
 
     return {
       ok: true,
       nextRoundState: {
         ...roundState,
+        promptIndex: nextPromptIdx,
         charades: {
           ...charades,
-          status: "turn_result",
-          turnEndsAt: null,
-          lastOutcome: "guessed",
-          lastActorName: actorName,
-          lastTeamName: activeTeam?.name ?? "Crew",
-          lastPromptText: currentPromptText,
+          actorWordsCompleted: nextWordsThisTurn,
+          teamScores: nextTeamScores,
+          teamWordsGuessed: nextTeamWordsGuessed,
+          teamCursors: nextTeamCursors,
+          actedGuestIdsByTeam: nextActedMap,
+          turnFeed: nextFeed,
+          ...(shouldEndTurn
+            ? {
+                status: "turn_result" as const,
+                turnEndsAt: null,
+                lastOutcome: "completed_turn" as const,
+                lastActorName: actorName,
+                lastTeamName: activeTeam?.name ?? "Crew",
+                lastPromptText: currentPromptText,
+                lastTurnPoints: nextWordsThisTurn * 10,
+                lastTurnGuessedCount: nextWordsThisTurn,
+              }
+            : {
+                status: "acting" as const,
+                lastOutcome: "guessed" as const,
+                lastActorName: actorName,
+                lastTeamName: activeTeam?.name ?? "Crew",
+                lastPromptText: currentPromptText,
+              }),
         },
       },
       scoreAwards,
@@ -1196,8 +1423,29 @@ export function handleCharadesAction(params: {
     if (charades.status !== "acting") {
       return { ok: false, error: "No active acting turn.", status: 409 };
     }
+    if (!fromTimerAdvance) {
+      const endsMs = charades.turnEndsAt ? Date.parse(charades.turnEndsAt) : NaN;
+      if (Number.isNaN(endsMs) || nowMs + 1500 < endsMs) {
+        return {
+          ok: false,
+          error: "The 45-second timer is still running!",
+          status: 409,
+        };
+      }
+    }
+    const actorId = charades.actorGuestId;
     const actorName =
-      guests.find((g) => g.id === charades.actorGuestId)?.displayName ?? "Actor";
+      guests.find((g) => g.id === actorId)?.displayName ?? "Actor";
+    const activeTeamId = activeTeam?.id ?? null;
+    const nextActedMap = { ...(charades.actedGuestIdsByTeam ?? {}) };
+    if (activeTeamId && actorId) {
+      const existing = nextActedMap[activeTeamId] ?? [];
+      nextActedMap[activeTeamId] = existing.includes(actorId)
+        ? existing
+        : [...existing, actorId];
+    }
+    const turnCount = charades.actorWordsCompleted ?? 0;
+
     return {
       ok: true,
       nextRoundState: {
@@ -1206,10 +1454,13 @@ export function handleCharadesAction(params: {
           ...charades,
           status: "turn_result",
           turnEndsAt: null,
+          actedGuestIdsByTeam: nextActedMap,
           lastOutcome: "timeout",
           lastActorName: actorName,
           lastTeamName: activeTeam?.name ?? "Crew",
           lastPromptText: currentPromptText,
+          lastTurnPoints: turnCount * 10,
+          lastTurnGuessedCount: turnCount,
         },
       },
       scoreAwards: [],
@@ -1220,26 +1471,113 @@ export function handleCharadesAction(params: {
     if (charades.status !== "turn_result") {
       return { ok: false, error: "Finish the current turn first.", status: 409 };
     }
-    const nextDeck = advanceCharadesDeck(
-      charades,
-      roundState.promptIndex,
-      visiblePrompts.length
+    if (teamCount === 0 || !activeTeam) {
+      return {
+        ok: true,
+        nextRoundState: {
+          ...roundState,
+          roundNumber: (roundState.roundNumber ?? 1) + 1,
+          charades: {
+            ...charades,
+            actorGuestId: null,
+            actorWordsCompleted: 0,
+            turnEndsAt: null,
+            status: "picking_actor",
+            turnFeed: [],
+          },
+        },
+        scoreAwards: [],
+      };
+    }
+
+    const activeActed = new Set(charades.actedGuestIdsByTeam?.[activeTeam.id] ?? []);
+    const unactedOnTeam = activeTeam.members.filter(
+      (m) => !activeActed.has(m.guestId)
     );
-    const nextTeamIdx =
-      teamCount > 0 ? (charades.activeTeamIndex + 1) % teamCount : 0;
+    const wordsGuessed = charades.teamWordsGuessed?.[activeTeam.id] ?? 0;
+    const deckLen = charades.teamDecks?.[activeTeam.id]?.length ?? 0;
+    const cursor = charades.teamCursors?.[activeTeam.id] ?? 0;
+    const activeTeamDone =
+      unactedOnTeam.length === 0 ||
+      wordsGuessed >= CHARADES_WORDS_PER_TEAM ||
+      (deckLen > 0 && cursor >= deckLen);
+
+    if (!activeTeamDone) {
+      const nextActorId = unactedOnTeam[0].guestId;
+      const nextPromptIdx = getCharadesCurrentPromptIndex(
+        charades,
+        activeTeam.id,
+        roundState.promptIndex
+      );
+      return {
+        ok: true,
+        nextRoundState: {
+          ...roundState,
+          roundNumber: (roundState.roundNumber ?? 1) + 1,
+          promptIndex: nextPromptIdx,
+          charades: {
+            ...charades,
+            actorGuestId: null,
+            nextActorGuestId: nextActorId,
+            actorWordsCompleted: 0,
+            turnEndsAt: null,
+            status: "picking_actor",
+            turnFeed: [],
+            lastOutcome: undefined,
+          },
+        },
+        scoreAwards: [],
+      };
+    }
+
+    const nextCompleted = Array.from(
+      new Set([...(charades.completedTeamIds ?? []), activeTeam.id])
+    );
+    const remainingTeams = revealedTeams.filter(
+      (t) => !nextCompleted.includes(t.id)
+    );
+    if (remainingTeams.length === 0) {
+      return {
+        ok: true,
+        nextRoundState: finalizeCharadesMatch(
+          roundState,
+          { ...charades, completedTeamIds: nextCompleted },
+          revealedTeams
+        ),
+        scoreAwards: [],
+      };
+    }
+
+    const nextTeam = remainingTeams[0];
+    const nextTeamIndex = revealedTeams.findIndex((t) => t.id === nextTeam.id);
+    const nextTeamActed = new Set(charades.actedGuestIdsByTeam?.[nextTeam.id] ?? []);
+    const nextActorId =
+      nextTeam.members.find((m) => !nextTeamActed.has(m.guestId))?.guestId ??
+      nextTeam.members[0]?.guestId ??
+      null;
+    const nextPromptIdx = getCharadesCurrentPromptIndex(
+      charades,
+      nextTeam.id,
+      roundState.promptIndex
+    );
+
     return {
       ok: true,
       nextRoundState: {
         ...roundState,
         roundNumber: (roundState.roundNumber ?? 1) + 1,
-        promptIndex: nextDeck.promptIndex,
+        promptIndex: nextPromptIdx,
         charades: {
-          activeTeamIndex: nextTeamIdx,
+          ...charades,
+          activeTeamIndex: nextTeamIndex >= 0 ? nextTeamIndex : 0,
           actorGuestId: null,
+          nextActorGuestId: nextActorId,
+          actorWordsCompleted: 0,
           turnEndsAt: null,
           status: "picking_actor",
-          deckOrder: nextDeck.deckOrder,
-          deckCursor: nextDeck.deckCursor,
+          completedTeamIds: nextCompleted,
+          turnFeed: [],
+          lastOutcome: undefined,
         },
       },
       scoreAwards: [],
@@ -1250,8 +1588,312 @@ export function handleCharadesAction(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Zero-Host Trivia Team Helpers
+// Zero-Host Knowledge Rival (4-Min, 30-Question Captain Huddle Race)
 // ---------------------------------------------------------------------------
+export function initTriviaRaceState(): TriviaRoundState {
+  return {
+    status: "picking_captains",
+    raceDurationSeconds: TRIVIA_RACE_SECONDS,
+    raceStartedAt: null,
+    raceEndsAt: null,
+    captainsByTeamId: {},
+    teamProgress: {},
+    winnerTeamIds: undefined,
+    pointsAwarded: false,
+  };
+}
+
+export function finalizeTriviaRace(params: {
+  roundState: GameRoundState;
+  teams: TeamWithMembersDTO[];
+  nowMs?: number;
+}): { nextRoundState: GameRoundState; scoreAwards: ScoreAwardEntry[] } {
+  const { roundState, teams } = params;
+  const trivia = roundState.trivia ?? initTriviaRaceState();
+  if (trivia.pointsAwarded || trivia.status === "match_over") {
+    return { nextRoundState: roundState, scoreAwards: [] };
+  }
+  const activeTeams = [...teams]
+    .filter((t) => t.members.length > 0)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const progressMap: Record<string, TriviaTeamProgress> = {
+    ...(trivia.teamProgress ?? {}),
+  };
+
+  // Find fastest eligible finisher for +20 Speed Bonus
+  let fastestTeamId: string | null = null;
+  let fastestMs = Infinity;
+  for (const t of activeTeams) {
+    const prog = progressMap[t.id];
+    if (
+      prog?.finishedAt &&
+      prog.correctCount >= TRIVIA_SPEED_BONUS_MIN_CORRECT
+    ) {
+      const ms = Date.parse(prog.finishedAt);
+      if (!Number.isNaN(ms) && ms < fastestMs) {
+        fastestMs = ms;
+        fastestTeamId = t.id;
+      }
+    }
+  }
+
+  const scoreAwards: ScoreAwardEntry[] = [];
+  const totalsByTeam: Record<string, number> = {};
+  let maxTotal = -1;
+
+  for (const t of activeTeams) {
+    const prog = progressMap[t.id] ?? {
+      currentIndex: 0,
+      answers: {},
+      correctCount: 0,
+      finishedAt: null,
+    };
+    const gotSpeedBonus = t.id === fastestTeamId;
+    progressMap[t.id] = {
+      ...prog,
+      speedBonus: gotSpeedBonus,
+    };
+    const basePoints = prog.correctCount * 10;
+    const totalPoints = basePoints + (gotSpeedBonus ? TRIVIA_SPEED_BONUS_POINTS : 0);
+    totalsByTeam[t.id] = totalPoints;
+    if (totalPoints > maxTotal) maxTotal = totalPoints;
+
+    if (basePoints > 0) {
+      scoreAwards.push({
+        teamId: t.id,
+        guestId: null,
+        points: basePoints,
+        note: `Knowledge Rival: ${prog.correctCount} correct`,
+      });
+    }
+    if (gotSpeedBonus) {
+      scoreAwards.push({
+        teamId: t.id,
+        guestId: null,
+        points: TRIVIA_SPEED_BONUS_POINTS,
+        note: "Knowledge Rival: Speed Bonus (1st to finish!)",
+      });
+    }
+  }
+
+  const winnerTeamIds = activeTeams
+    .filter((t) => (totalsByTeam[t.id] ?? 0) === maxTotal)
+    .map((t) => t.id);
+
+  return {
+    nextRoundState: {
+      ...roundState,
+      isRevealed: true,
+      pointsAwarded: true,
+      roundEndsAt: null,
+      autoAdvanceAt: null,
+      trivia: {
+        ...trivia,
+        status: "match_over",
+        raceEndsAt: null,
+        teamProgress: progressMap,
+        winnerTeamIds,
+        pointsAwarded: true,
+      },
+    },
+    scoreAwards,
+  };
+}
+
+export function handleTriviaRaceAction(params: {
+  game: GameRecord;
+  roundState: GameRoundState;
+  guestId: string;
+  choice: string;
+  teams: TeamWithMembersDTO[];
+  guests: GuestRecord[];
+  includeSpicyPrompts: boolean;
+  nowMs?: number;
+}):
+  | {
+      ok: true;
+      nextRoundState: GameRoundState;
+      scoreAwards: ScoreAwardEntry[];
+    }
+  | { ok: false; error: string; status: number } {
+  const {
+    game,
+    roundState,
+    guestId,
+    choice,
+    teams,
+    guests,
+    includeSpicyPrompts,
+    nowMs = Date.now(),
+  } = params;
+  const activeTeams = [...teams]
+    .filter((t) => t.members.length > 0)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  if (activeTeams.length === 0) {
+    return {
+      ok: false,
+      error: "Reveal permanent Teams first before starting Knowledge Rival!",
+      status: 409,
+    };
+  }
+  const guestTeam = activeTeams.find((t) =>
+    t.members.some((m) => m.guestId === guestId)
+  );
+  if (!guestTeam) {
+    return {
+      ok: false,
+      error: "Wait to be dropped into a team first!",
+      status: 403,
+    };
+  }
+  const guestName =
+    guests.find((g) => g.id === guestId)?.displayName ?? "Captain";
+  const trivia = roundState.trivia ?? initTriviaRaceState();
+  const status = trivia.status ?? "picking_captains";
+
+  if (status === "match_over") {
+    return { ok: false, error: "Knowledge Rival match is over!", status: 409 };
+  }
+
+  if (choice === "trivia:claim_captain") {
+    if (status !== "picking_captains") {
+      return { ok: false, error: "The race has already started!", status: 409 };
+    }
+    const nextCaptains = {
+      ...(trivia.captainsByTeamId ?? {}),
+      [guestTeam.id]: { guestId, displayName: guestName },
+    };
+    const allCaptainsReady = activeTeams.every((t) =>
+      Boolean(nextCaptains[t.id])
+    );
+
+    if (!allCaptainsReady) {
+      return {
+        ok: true,
+        nextRoundState: {
+          ...roundState,
+          trivia: {
+            ...trivia,
+            status: "picking_captains",
+            captainsByTeamId: nextCaptains,
+          },
+        },
+        scoreAwards: [],
+      };
+    }
+
+    const duration = trivia.raceDurationSeconds ?? TRIVIA_RACE_SECONDS;
+    const progressMap: Record<string, TriviaTeamProgress> = {};
+    for (const t of activeTeams) {
+      progressMap[t.id] = {
+        currentIndex: 0,
+        answers: {},
+        correctCount: 0,
+        finishedAt: null,
+      };
+    }
+
+    return {
+      ok: true,
+      nextRoundState: {
+        ...roundState,
+        trivia: {
+          ...trivia,
+          status: "racing",
+          raceDurationSeconds: duration,
+          raceStartedAt: new Date(nowMs).toISOString(),
+          raceEndsAt: new Date(nowMs + duration * 1000).toISOString(),
+          captainsByTeamId: nextCaptains,
+          teamProgress: progressMap,
+          pointsAwarded: false,
+        },
+      },
+      scoreAwards: [],
+    };
+  }
+
+  if (status !== "racing") {
+    return {
+      ok: false,
+      error: "Wait for every team to nominate a Captain first!",
+      status: 409,
+    };
+  }
+
+  const captain = trivia.captainsByTeamId?.[guestTeam.id];
+  if (!captain || captain.guestId !== guestId) {
+    return {
+      ok: false,
+      error: `Only your Team Captain${captain ? ` (${captain.displayName})` : ""} can lock answers — whisper it to them!`,
+      status: 403,
+    };
+  }
+
+  const letter = choice.trim().toUpperCase();
+  if (!["A", "B", "C", "D"].includes(letter)) {
+    return { ok: false, error: "Pick A, B, C, or D.", status: 400 };
+  }
+
+  const visiblePrompts = game.prompts.filter(
+    (p) => includeSpicyPrompts || p.tag !== "spicy"
+  );
+  const totalQuestions = visiblePrompts.length;
+  const progressMap: Record<string, TriviaTeamProgress> = {
+    ...(trivia.teamProgress ?? {}),
+  };
+  const currentProg = progressMap[guestTeam.id] ?? {
+    currentIndex: 0,
+    answers: {},
+    correctCount: 0,
+    finishedAt: null,
+  };
+  if (currentProg.finishedAt || currentProg.currentIndex >= totalQuestions) {
+    return { ok: true, nextRoundState: roundState, scoreAwards: [] };
+  }
+
+  const question = visiblePrompts[currentProg.currentIndex];
+  const isCorrect =
+    Boolean(question?.answer) &&
+    question!.answer!.trim().toUpperCase() === letter;
+  const nextIndex = currentProg.currentIndex + 1;
+  const finishedNow = nextIndex >= totalQuestions;
+
+  progressMap[guestTeam.id] = {
+    currentIndex: nextIndex,
+    answers: {
+      ...currentProg.answers,
+      [String(currentProg.currentIndex)]: letter as "A" | "B" | "C" | "D",
+    },
+    correctCount: currentProg.correctCount + (isCorrect ? 1 : 0),
+    finishedAt: finishedNow ? new Date(nowMs).toISOString() : null,
+  };
+
+  const updatedRoundState: GameRoundState = {
+    ...roundState,
+    trivia: {
+      ...trivia,
+      teamProgress: progressMap,
+    },
+  };
+
+  const allFinished = activeTeams.every((t) =>
+    Boolean(progressMap[t.id]?.finishedAt)
+  );
+  if (allFinished) {
+    return {
+      ok: true,
+      ...finalizeTriviaRace({
+        roundState: updatedRoundState,
+        teams: activeTeams,
+        nowMs,
+      }),
+    };
+  }
+
+  return { ok: true, nextRoundState: updatedRoundState, scoreAwards: [] };
+}
+
+// Legacy Trivia helper retained for backwards compatibility
 export function computeTriviaAwards(params: {
   game: GameRecord;
   roundState: GameRoundState;
@@ -1416,9 +2058,12 @@ export function buildNextPromptRoundState(params: {
     mafia: nextMafia,
     charades:
       game.slug === "charades"
-        ? initCharadesState(visiblePrompts.length)
+        ? currentRoundState.charades
         : undefined,
-    trivia: game.slug === "lagos_trivia" ? { teamAnswers: {} } : undefined,
+    trivia:
+      game.slug === "lagos_trivia"
+        ? initTriviaRaceState()
+        : undefined,
     correctChoice: undefined,
     isRevealed: false,
     pointsAwarded: false,

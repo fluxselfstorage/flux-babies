@@ -301,7 +301,7 @@ export interface EventRepository {
     input: {
       sessionId: string;
       roundNumber: number;
-      phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades";
+      phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades" | "trivia";
       manual?: boolean;
     }
   ): Promise<

@@ -31,6 +31,7 @@ import {
   MAFIA_DAY_VOTE_SECONDS,
   MAFIA_NIGHT_SECONDS,
   MAFIA_PEEK_SECONDS,
+  TRIVIA_RACE_SECONDS,
 } from "@/lib/game-autopilot";
 import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { LivePollCard } from "@/components/guest/LivePollCard";
@@ -235,6 +236,8 @@ function ActiveGameCard({
     activeGame.impostorPhase ?? ""
   }:${activeGame.mafiaState?.phase ?? ""}:${
     activeGame.charadesState?.status ?? ""
+  }:${activeGame.triviaState?.status ?? ""}:${
+    activeGame.triviaState?.myCurrentQuestionIndex ?? 0
   }`;
   const selectedChoice =
     optimisticVote?.roundKey === roundKey &&
@@ -249,11 +252,15 @@ function ActiveGameCard({
   const isMafiaZeroHost = game.slug === "mafia" && Boolean(activeGame.mafiaState);
   const isCharadesZeroHost =
     game.slug === "charades" && Boolean(activeGame.charadesState);
+  const isTriviaRace =
+    game.slug === "lagos_trivia" && Boolean(activeGame.triviaState);
 
   const activeDeadline = isMafiaZeroHost
     ? activeGame.mafiaState?.phaseEndsAt ?? null
     : isCharadesZeroHost && activeGame.charadesState?.status === "acting"
     ? activeGame.charadesState?.turnEndsAt ?? null
+    : isTriviaRace && activeGame.triviaState?.status === "racing"
+    ? activeGame.triviaState?.raceEndsAt ?? null
     : isVotingGame
     ? !activeGame.isRevealed
       ? activeGame.roundEndsAt
@@ -264,20 +271,27 @@ function ActiveGameCard({
   const shouldTick =
     Boolean(activeDeadline) &&
     !Number.isNaN(deadlineMs) &&
-    (isMafiaZeroHost || isCharadesZeroHost || activeGame.autoPilot);
+    (isMafiaZeroHost || isCharadesZeroHost || isTriviaRace || activeGame.autoPilot);
   const remainingMs =
     shouldTick && nowMs !== null ? Math.max(0, deadlineMs - nowMs) : null;
 
-  const advancePhase: "voting" | "revealed" | "last_shot" | "mafia" | "charades" =
-    isMafiaZeroHost
-      ? "mafia"
-      : isCharadesZeroHost
-      ? "charades"
-      : isImpostorLastShot
-      ? "last_shot"
-      : !activeGame.isRevealed
-      ? "voting"
-      : "revealed";
+  const advancePhase:
+    | "voting"
+    | "revealed"
+    | "last_shot"
+    | "mafia"
+    | "charades"
+    | "trivia" = isMafiaZeroHost
+    ? "mafia"
+    : isCharadesZeroHost
+    ? "charades"
+    : isTriviaRace
+    ? "trivia"
+    : isImpostorLastShot
+    ? "last_shot"
+    : !activeGame.isRevealed
+    ? "voting"
+    : "revealed";
   const targetFireKey = `${activeGame.sessionId}:${activeGame.roundNumber}:${advancePhase}:${activeDeadline ?? ""}`;
 
   useEffect(() => {
@@ -344,7 +358,8 @@ function ActiveGameCard({
       activeGame.isRevealed &&
       !isReadyNext &&
       !isCharadesZeroHost &&
-      !isMafiaZeroHost
+      !isMafiaZeroHost &&
+      !isTriviaRace
     ) {
       return;
     }
@@ -393,6 +408,8 @@ function ActiveGameCard({
     ? IMPOSTOR_LAST_SHOT_SECONDS
     : isCharadesZeroHost
     ? CHARADES_TURN_SECONDS
+    : isTriviaRace
+    ? activeGame.triviaState?.raceDurationSeconds ?? TRIVIA_RACE_SECONDS
     : isMafiaZeroHost
     ? activeGame.mafiaState?.phase === "peek"
       ? MAFIA_PEEK_SECONDS
@@ -424,7 +441,7 @@ function ActiveGameCard({
 
   return (
     <motion.div
-      key={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.isRevealed}-${activeGame.impostorPhase ?? ""}-${activeGame.mafiaState?.phase ?? ""}-${activeGame.charadesState?.status ?? ""}`}
+      key={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.isRevealed}-${activeGame.impostorPhase ?? ""}-${activeGame.mafiaState?.phase ?? ""}-${activeGame.charadesState?.status ?? ""}-${activeGame.triviaState?.status ?? ""}`}
       initial={{ opacity: 0, y: 8, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
@@ -432,9 +449,10 @@ function ActiveGameCard({
     >
       {(activeGame.isRevealed ||
         activeGame.mafiaState?.phase === "game_over" ||
-        activeGame.charadesState?.lastOutcome === "guessed") && (
+        activeGame.charadesState?.status === "match_over" ||
+        activeGame.triviaState?.status === "match_over") && (
         <MiniConfettiBurst
-          triggerKey={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.charadesState?.lastOutcome ?? "rev"}`}
+          triggerKey={`${activeGame.sessionId}-${activeGame.roundNumber}-${activeGame.charadesState?.status ?? activeGame.triviaState?.status ?? "rev"}`}
         />
       )}
 
@@ -444,22 +462,17 @@ function ActiveGameCard({
           Live Game
         </span>
         <div className="flex items-center gap-2">
-          {remainingMs !== null && !activeGame.isRevealed && (
-            <CountdownRing
-              remainingMs={remainingMs}
-              totalSeconds={ringTotalSeconds}
-            />
-          )}
+          {remainingMs !== null &&
+            (!activeGame.isRevealed || isTriviaRace) &&
+            activeGame.triviaState?.status !== "match_over" && (
+              <CountdownRing
+                remainingMs={remainingMs}
+                totalSeconds={ringTotalSeconds}
+              />
+            )}
           {isVotingGame && !isImpostorLastShot && (
             <span className="text-xs font-medium text-[#6B7280] tabular-nums">
-              {game.slug === "lagos_trivia" &&
-              activeGame.triviaState?.teamAnswers &&
-              activeGame.triviaState.teamAnswers.length > 0
-                ? `${
-                    activeGame.triviaState.teamAnswers.filter((t) => t.locked)
-                      .length
-                  } / ${activeGame.triviaState.teamAnswers.length} teams`
-                : `${activeGame.totalResponses} / ${activeGame.eligibleVoters}`}
+              {activeGame.totalResponses} / {activeGame.eligibleVoters}
             </span>
           )}
           {isMafiaZeroHost &&
@@ -1415,222 +1428,436 @@ function ActiveGameCard({
         </div>
       )}
 
-      {/* 5. Zero-Host Charades */}
-      {isCharadesZeroHost && activeGame.charadesState && (
-        <div className="space-y-3">
-          {data.revealedTeams.length === 0 && (
-            <p className="rounded-lg bg-[#F7F5F0] border border-[#E7E3DA] px-3 py-1.5 text-[11px] text-[#6B7280] text-center">
-              Playing solo — reveal permanent Teams in Host for Team vs Team
-              scoring!
-            </p>
-          )}
-          {activeGame.charadesState.status === "picking_actor" && (
-            <div className="rounded-2xl bg-[#FBF7EE] border border-amber-200 p-4 text-center space-y-3">
-              <p className="text-xs font-semibold text-amber-800">
-                Up Next: {activeGame.charadesState.activeTeamName}
-              </p>
-              <p className="text-sm font-medium text-[#111827]">
-                {activeGame.charadesState.isMyTeamActive
-                  ? "Pick your actor and tap below — only their phone shows the prompt!"
-                  : `Waiting for ${activeGame.charadesState.activeTeamName} to step up...`}
-              </p>
-              {(activeGame.charadesState.isMyTeamActive ||
-                data.revealedTeams.length === 0) && (
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  disabled={submitting}
-                  onClick={() => void submitChoice("charades:claim", true)}
-                  className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-bold cursor-pointer"
-                >
-                  Step Up as Actor (60s)
-                </motion.button>
-              )}
-            </div>
-          )}
+      {/* 5. Zero-Host Charades (45s Relay + Opposing Referees + 4 Words/Actor) */}
+      {isCharadesZeroHost && activeGame.charadesState && (() => {
+        const cs = activeGame.charadesState;
+        const wordNum = Math.min(cs.actorWordsCompleted + 1, cs.wordsPerActor);
+        const winnerNames = (cs.winnerTeamIds ?? [])
+          .map((id) => cs.teamProgress.find((t) => t.teamId === id)?.teamName)
+          .filter(Boolean)
+          .join(" & ");
 
-          {activeGame.charadesState.status === "acting" && (
-            <div className="space-y-3">
-              {activeGame.charadesState.isActorMe ? (
-                <div className="rounded-2xl bg-[#0E2A1F] text-white p-5 space-y-3 text-center">
-                  <p className="text-xs font-semibold text-emerald-300">
-                    ACT THIS OUT (NO WORDS!)
+        return (
+          <div className="space-y-3">
+            {/* Compact Team Scoreboard */}
+            {cs.teamProgress.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {cs.teamProgress.map((tp) => {
+                  const isActive = tp.teamId === cs.activeTeamId && cs.status !== "match_over";
+                  return (
+                    <div
+                      key={tp.teamId}
+                      className={`rounded-xl px-3 py-2 border text-xs ${
+                        isActive
+                          ? "bg-[#FBF7EE] border-amber-300"
+                          : "bg-[#F7F5F0] border-[#E7E3DA]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827] truncate">
+                          <span
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{ backgroundColor: tp.color }}
+                          />
+                          {tp.teamName}
+                        </span>
+                        <span className="font-mono font-bold text-[#0E2A1F] tabular-nums">
+                          {tp.score}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-[#6B7280] mt-0.5 tabular-nums">
+                        {tp.wordsCompleted}/{tp.targetWords} words · {tp.actedCount}/{tp.totalMembers} acted
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {cs.isUnassigned && (
+              <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 text-center">
+                Hang tight — you&apos;ll be dropped into a team once you check in!
+              </p>
+            )}
+
+            {cs.status === "picking_actor" && (
+              <div className="rounded-2xl bg-[#FBF7EE] border border-amber-200 p-4 text-center space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                  Up Next · {cs.activeTeamName}
+                </p>
+                {cs.nextActorName && (
+                  <p className="font-display text-lg font-extrabold text-[#111827]">
+                    {cs.isNextActorMe
+                      ? "You're Up Next! Step Up!"
+                      : `${cs.nextActorName} — Step up!`}
                   </p>
-                  <p className="font-display text-2xl font-extrabold leading-snug">
-                    {activeGame.charadesState.secretPrompt ?? "Act it out!"}
-                  </p>
+                )}
+                <p className="text-xs text-[#4B5563]">
+                  {cs.isMyTeamActive
+                    ? `45s relay · ${cs.wordsPerActor} words this turn. Your team sees NO words — only you and the Opposing Team Referees see them!`
+                    : `Get ready to referee ${cs.activeTeamName}! You'll see their secret word and tap +10 when they nail it.`}
+                </p>
+                {cs.isMyTeamActive && (
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.96 }}
                     disabled={submitting}
-                    onClick={() => void submitChoice("charades:skip", true)}
-                    className="h-10 px-5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
+                    onClick={() => void submitChoice("charades:claim", true)}
+                    className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-bold cursor-pointer"
                   >
-                    Skip Prompt
+                    I&apos;m Ready — Start 45s!
                   </motion.button>
-                </div>
-              ) : (
-                <div className="rounded-2xl bg-[#F7F5F0] border border-[#E7E3DA] p-5 text-center space-y-3">
-                  <p className="text-xs font-semibold text-[#6B7280]">
-                    {activeGame.charadesState.activeTeamName} is acting
-                  </p>
-                  <p className="font-display text-lg font-bold text-[#111827]">
-                    {activeGame.charadesState.actorName ?? "Actor"} is on stage!
-                  </p>
-                  {activeGame.charadesState.isOpposingTeam ? (
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                )}
+              </div>
+            )}
+
+            {cs.status === "acting" && (
+              <div className="space-y-3">
+                {cs.isActorMe ? (
+                  <div className="rounded-2xl bg-[#0E2A1F] text-white p-5 space-y-3 text-center">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-300">
+                      <span>ACT IT OUT — NO WORDS!</span>
+                      <span className="font-mono">
+                        Word {wordNum} / {cs.wordsPerActor}
+                      </span>
+                    </div>
+                    <p className="font-display text-2xl font-extrabold leading-snug py-2">
+                      {cs.secretPrompt ?? "Act it out!"}
+                    </p>
+                    <p className="text-[11px] text-white/70">
+                      Opposing team confirms +10 when your squad shouts it right!
+                    </p>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.96 }}
+                      disabled={submitting}
+                      onClick={() => void submitChoice("charades:skip", true)}
+                      className="h-10 px-5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Skip Word (Cycles to back)
+                    </motion.button>
+                  </div>
+                ) : cs.isOpposingTeam ? (
+                  <div className="space-y-2.5">
+                    <div className="rounded-2xl bg-[#0E2A1F] text-white p-4 space-y-2.5 text-center">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-amber-300">
+                        <span>REFEREE MODE · {cs.activeTeamName}</span>
+                        <span className="font-mono">
+                          Word {wordNum} / {cs.wordsPerActor}
+                        </span>
+                      </div>
+                      <p className="text-xs text-white/70">
+                        {cs.actorName ?? "Actor"} is acting:
+                      </p>
+                      <p className="font-display text-2xl font-extrabold leading-snug">
+                        {cs.secretPrompt ?? "—"}
+                      </p>
                       <motion.button
                         type="button"
                         whileTap={{ scale: 0.96 }}
                         disabled={submitting}
-                        onClick={() =>
-                          void submitChoice("charades:got_it", true)
-                        }
-                        className="h-11 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                        onClick={() => void submitChoice("charades:got_it", true)}
+                        className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold cursor-pointer"
                       >
                         They Got It! (+10)
                       </motion.button>
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.96 }}
-                        disabled={submitting}
-                        onClick={() =>
-                          void submitChoice("charades:timeout", true)
-                        }
-                        className="h-11 rounded-xl bg-white border border-[#E7E3DA] text-[#4B5563] text-xs font-semibold cursor-pointer"
-                      >
-                        Time&apos;s Up
-                      </motion.button>
                     </div>
-                  ) : (
+
+                    {/* Opposing-Only Live Feed (NEVER shown to active team) */}
+                    {(cs.opposingLiveFeed?.length ?? 0) > 0 && (
+                      <div className="rounded-xl bg-[#F7F5F0] border border-[#E7E3DA] p-3 space-y-1.5">
+                        <p className="text-[11px] font-semibold text-[#6B7280]">
+                          Live Referee Feed (hidden from {cs.activeTeamName})
+                        </p>
+                        <div className="space-y-1 max-h-36 overflow-y-auto">
+                          {[...(cs.opposingLiveFeed ?? [])].reverse().map((item, idx) => (
+                            <div
+                              key={`${item.promptText}-${idx}`}
+                              className="flex items-center justify-between text-xs gap-2"
+                            >
+                              <span className="truncate font-medium text-[#111827]">
+                                {item.outcome === "guessed" ? "✅" : "⏭️"} {item.promptText}
+                              </span>
+                              <span
+                                className={`shrink-0 font-mono text-[11px] font-bold ${
+                                  item.outcome === "guessed"
+                                    ? "text-emerald-700"
+                                    : "text-amber-700"
+                                }`}
+                              >
+                                {item.outcome === "guessed" ? "+10" : "Skipped"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-[#F7F5F0] border border-[#E7E3DA] p-5 text-center space-y-2.5">
+                    <p className="text-xs font-semibold text-[#6B7280]">
+                      {cs.activeTeamName} · Word {wordNum} / {cs.wordsPerActor}
+                    </p>
+                    <p className="font-display text-xl font-bold text-[#111827]">
+                      {cs.actorName ?? "Actor"} is on stage!
+                    </p>
                     <p className="text-xs text-emerald-700 font-semibold">
                       Shout your guesses! Opposing team confirms +10 pts.
                     </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                  </div>
+                )}
+              </div>
+            )}
 
-          {activeGame.charadesState.status === "turn_result" && (
-            <div className="rounded-2xl bg-white border border-emerald-200 p-4 text-center space-y-2.5">
-              <p className="font-display text-lg font-bold text-[#0E2A1F]">
-                {activeGame.charadesState.lastOutcome === "guessed"
-                  ? `${activeGame.charadesState.lastTeamName} nailed it! (+10 pts)`
-                  : "Time's up!"}
-              </p>
-              {activeGame.charadesState.lastPromptText && (
-                <p className="text-xs text-[#4B5563]">
-                  Prompt: <strong>{activeGame.charadesState.lastPromptText}</strong>
+            {cs.status === "turn_result" && (
+              <div className="rounded-2xl bg-white border border-emerald-200 p-4 text-center space-y-2.5">
+                <p className="font-display text-lg font-bold text-[#0E2A1F]">
+                  {cs.lastOutcome === "completed_turn"
+                    ? `${cs.lastActorName ?? "Actor"} crushed all ${cs.lastTurnGuessedCount ?? cs.wordsPerActor} words!`
+                    : "Time's up!"}
                 </p>
-              )}
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.96 }}
-                disabled={submitting}
-                onClick={() => void submitChoice("charades:next_turn", true)}
-                className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-bold cursor-pointer"
-              >
-                Next Team&apos;s Turn →
-              </motion.button>
-            </div>
-          )}
-        </div>
-      )}
+                <p className="text-xs font-semibold text-emerald-700">
+                  {cs.lastTeamName} earned +{cs.lastTurnPoints ?? 0} pts (
+                  {cs.lastTurnGuessedCount ?? 0}/{cs.wordsPerActor} words)
+                </p>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  disabled={submitting}
+                  onClick={() => void submitChoice("charades:next_turn", true)}
+                  className="w-full h-11 rounded-xl bg-[#0E2A1F] text-white text-xs font-bold cursor-pointer"
+                >
+                  Next Actor / Next Team →
+                </motion.button>
+              </div>
+            )}
 
-      {/* 6. Zero-Host Trivia (A/B/C/D Permanent Team Mode) */}
-      {game.slug === "lagos_trivia" && activeGame.currentPrompt && (
-        <div className="space-y-3">
-          {data.revealedTeams.length === 0 && (
-            <p className="rounded-lg bg-[#F7F5F0] border border-[#E7E3DA] px-3 py-1.5 text-[11px] text-[#6B7280] text-center">
-              Playing solo — reveal permanent Teams in Host for Team vs Team
-              scoring!
-            </p>
-          )}
-          <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1">
-            <p className="text-xs font-medium text-emerald-300">
-              Question {activeGame.promptIndex + 1} of{" "}
-              {Math.max(1, activeGame.totalPrompts)}
-            </p>
-            <p className="font-display text-base font-bold leading-snug">
-              {activeGame.currentPrompt.text}
-            </p>
+            {cs.status === "match_over" && (
+              <div className="rounded-2xl bg-[#0E2A1F] text-white p-5 text-center space-y-3">
+                <Trophy className="h-8 w-8 text-amber-300 mx-auto" />
+                <p className="font-display text-2xl font-extrabold">
+                  {winnerNames ? `${winnerNames} Wins!` : "Charades Complete!"}
+                </p>
+                <div className="space-y-1.5 pt-1">
+                  {[...cs.teamProgress]
+                    .sort((a, b) => b.score - a.score)
+                    .map((tp, idx) => (
+                      <div
+                        key={tp.teamId}
+                        className="flex items-center justify-between rounded-xl bg-white/10 px-3 py-2 text-xs"
+                      >
+                        <span className="font-semibold">
+                          #{idx + 1} {tp.teamName}
+                        </span>
+                        <span className="font-mono font-bold text-emerald-300">
+                          {tp.score} pts ({tp.wordsCompleted}/{tp.targetWords} words)
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
+        );
+      })()}
 
-          {activeGame.triviaState &&
-            activeGame.triviaState.teamAnswers.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {activeGame.triviaState.teamAnswers.map((ta) => (
-                  <span
-                    key={ta.teamId}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5 border ${
-                      ta.locked
-                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                        : "bg-[#F7F5F0] text-[#6B7280] border-[#E7E3DA]"
+      {/* 6. Zero-Host Knowledge Rival (4-Min, 30-Q Captain Huddle Race) */}
+      {isTriviaRace && activeGame.triviaState && (() => {
+        const ts = activeGame.triviaState;
+        const winnerNames = (ts.winnerTeamIds ?? [])
+          .map((id) => ts.teams.find((t) => t.teamId === id)?.teamName)
+          .filter(Boolean)
+          .join(" & ");
+
+        return (
+          <div className="space-y-3">
+            {ts.isUnassigned && (
+              <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 text-center">
+                Hang tight — you&apos;ll be dropped into a team once you check in!
+              </p>
+            )}
+
+            {/* Live Progress Pills */}
+            {ts.teams.length > 0 && ts.status !== "match_over" && (
+              <div className="grid grid-cols-2 gap-2">
+                {ts.teams.map((t) => (
+                  <div
+                    key={t.teamId}
+                    className={`rounded-xl px-3 py-2 border text-xs ${
+                      t.finished
+                        ? "bg-emerald-50 border-emerald-200"
+                        : "bg-[#F7F5F0] border-[#E7E3DA]"
                     }`}
                   >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: ta.color }}
-                    />
-                    {ta.teamName}:{" "}
-                    {ta.locked
-                      ? activeGame.isRevealed && ta.choice
-                        ? `Locked ${ta.choice}`
-                        : "Locked ✓"
-                      : "Thinking..."}
-                  </span>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827] truncate">
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: t.color }}
+                        />
+                        {t.teamName}
+                      </span>
+                      {ts.status === "racing" && (
+                        <span className="font-mono font-bold text-[#0E2A1F] tabular-nums">
+                          {t.finished ? "DONE" : `${t.answeredCount}/${ts.totalQuestions}`}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-[#6B7280] mt-0.5 truncate">
+                      {t.captainName ? `Captain: ${t.captainName}` : "Needs a Captain"}
+                    </p>
+                  </div>
                 ))}
               </div>
             )}
 
-          <div className="space-y-2">
-            {(["A", "B", "C", "D"] as const).map((letter) => {
-              const label =
-                letter === "A"
-                  ? activeGame.currentPrompt?.optionA
-                  : letter === "B"
-                  ? activeGame.currentPrompt?.optionB
-                  : letter === "C"
-                  ? activeGame.currentPrompt?.optionC
-                  : activeGame.currentPrompt?.optionD;
-              if (!label) return null;
-              const isCorrect =
-                activeGame.isRevealed &&
-                activeGame.revealedCorrectChoice === letter;
-              const isMyTeamPick =
-                activeGame.triviaState?.myTeamChoice === letter ||
-                selectedChoice === letter;
-              const lockedOut =
-                Boolean(activeGame.triviaState?.myTeamChoice) ||
-                activeGame.isRevealed;
+            {ts.status === "picking_captains" && (
+              <div className="rounded-2xl bg-[#FBF7EE] border border-amber-200 p-4 text-center space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                  Huddle Up · 4-Min Race ({ts.totalQuestions} Questions)
+                </p>
+                <p className="text-xs text-[#4B5563] leading-relaxed">
+                  Stand on opposite sides of the grass so the other team can&apos;t
+                  hear you! Nominate <strong>1 Team Captain</strong> to tap answers.
+                  First team to finish gets a <strong>+20 Speed Bonus</strong>!
+                </p>
+                {ts.myTeamId && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    disabled={submitting}
+                    onClick={() =>
+                      void submitChoice("trivia:claim_captain", true)
+                    }
+                    className={`w-full h-11 rounded-xl text-xs font-bold cursor-pointer ${
+                      ts.isMyTeamCaptain
+                        ? "bg-emerald-600 text-white"
+                        : "bg-[#0E2A1F] text-white"
+                    }`}
+                  >
+                    {ts.isMyTeamCaptain
+                      ? "You're Team Captain ✓ (Waiting for other team)"
+                      : ts.myTeamCaptainName
+                      ? `Take Over as Captain (${ts.myTeamCaptainName})`
+                      : "Step Up as Team Captain"}
+                  </motion.button>
+                )}
+              </div>
+            )}
 
-              return (
-                <motion.button
-                  key={letter}
-                  type="button"
-                  whileTap={!lockedOut ? { scale: 0.98 } : undefined}
-                  disabled={submitting || lockedOut}
-                  onClick={() => void submitChoice(letter, true)}
-                  className={`w-full min-h-12 rounded-xl border px-3.5 py-2.5 text-left flex items-center justify-between gap-2 text-xs font-semibold transition ${
-                    isCorrect
-                      ? "bg-emerald-600 text-white border-emerald-600"
-                      : isMyTeamPick
-                      ? "bg-[#0E2A1F] text-white border-[#0E2A1F]"
-                      : "bg-[#F7F5F0] text-[#111827] border-[#E7E3DA]"
-                  } ${!lockedOut ? "cursor-pointer" : ""}`}
-                >
-                  <span>
-                    <span className="font-mono mr-2 opacity-80">{letter}.</span>
-                    {label}
-                  </span>
-                  {isCorrect && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-                </motion.button>
-              );
-            })}
+            {ts.status === "racing" && (
+              ts.myTeamFinished ? (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-center space-y-2">
+                  <CheckCircle2 className="h-7 w-7 text-emerald-600 mx-auto" />
+                  <p className="font-display text-lg font-bold text-[#0E2A1F]">
+                    {ts.myTeamName} Finished All {ts.totalQuestions}!
+                  </p>
+                  <p className="text-xs text-[#4B5563]">
+                    Waiting for the other team (or the 4-min clock) to reveal the
+                    winner &amp; Speed Bonus...
+                  </p>
+                </div>
+              ) : ts.myCurrentPrompt ? (
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-emerald-300">
+                      <span>
+                        Question {ts.myCurrentQuestionIndex + 1} of {ts.totalQuestions}
+                      </span>
+                      <span className="text-[10px] font-semibold">
+                        {ts.isMyTeamCaptain
+                          ? "YOUR TURN TO TAP"
+                          : `Captain: ${ts.myTeamCaptainName ?? "—"}`}
+                      </span>
+                    </div>
+                    <p className="font-display text-base font-bold leading-snug">
+                      {ts.myCurrentPrompt.text}
+                    </p>
+                  </div>
+
+                  {!ts.isMyTeamCaptain && (
+                    <p className="rounded-lg bg-[#FBF7EE] border border-amber-200 px-3 py-1.5 text-[11px] font-medium text-amber-800 text-center">
+                      Whisper your pick to <strong>{ts.myTeamCaptainName ?? "your Captain"}</strong>!
+                    </p>
+                  )}
+
+                  <div className="space-y-2">
+                    {(["A", "B", "C", "D"] as const).map((letter) => {
+                      const label =
+                        letter === "A"
+                          ? ts.myCurrentPrompt?.optionA
+                          : letter === "B"
+                          ? ts.myCurrentPrompt?.optionB
+                          : letter === "C"
+                          ? ts.myCurrentPrompt?.optionC
+                          : ts.myCurrentPrompt?.optionD;
+                      if (!label) return null;
+                      return (
+                        <motion.button
+                          key={letter}
+                          type="button"
+                          whileTap={ts.isMyTeamCaptain ? { scale: 0.98 } : undefined}
+                          disabled={submitting || !ts.isMyTeamCaptain}
+                          onClick={() => void submitChoice(letter, true)}
+                          className={`w-full min-h-12 rounded-xl border px-3.5 py-2.5 text-left flex items-center justify-between gap-2 text-xs font-semibold transition bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] ${
+                            ts.isMyTeamCaptain
+                              ? "hover:border-[#0E2A1F] cursor-pointer"
+                              : "opacity-85 cursor-default"
+                          }`}
+                        >
+                          <span>
+                            <span className="font-mono mr-2 opacity-80">{letter}.</span>
+                            {label}
+                          </span>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null
+            )}
+
+            {ts.status === "match_over" && (
+              <div className="rounded-2xl bg-[#0E2A1F] text-white p-5 text-center space-y-3">
+                <Trophy className="h-8 w-8 text-amber-300 mx-auto" />
+                <p className="font-display text-2xl font-extrabold">
+                  {winnerNames ? `${winnerNames} Wins!` : "Race Complete!"}
+                </p>
+                <div className="space-y-2 pt-1">
+                  {[...ts.teams]
+                    .sort((a, b) => (b.totalPoints ?? 0) - (a.totalPoints ?? 0))
+                    .map((t, idx) => (
+                      <div
+                        key={t.teamId}
+                        className="rounded-xl bg-white/10 px-3.5 py-2.5 text-left space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between text-xs font-bold">
+                          <span>
+                            #{idx + 1} {t.teamName}
+                          </span>
+                          <span className="font-mono text-emerald-300">
+                            {t.totalPoints ?? 0} pts
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-white/75">
+                          <span>
+                            {t.correctCount ?? 0}/{ts.totalQuestions} correct
+                            {t.finished ? " · Finished" : " · Time expired"}
+                          </span>
+                          {t.speedBonus && (
+                            <span className="rounded-full bg-amber-400/20 text-amber-300 px-2 py-0.5 text-[10px] font-bold">
+                              +20 Speed Bonus
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 7. Circle Real Talk (Zero-Repeat Shuffled Deck) */}
       {game.slug === "real_talk_swap" && (
@@ -1912,37 +2139,48 @@ export function GamesTab({
           )}
         </div>
         <div className="divide-y divide-[#F3F0EA]">
-          {data.gamesLibrary.map((g, idx) => (
-            <div key={g.id} className="px-4 py-3 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-semibold text-sm text-[#111827]">
-                  <span className="font-mono text-xs text-[#9CA3AF] mr-2">
-                    {String(idx + 1).padStart(2, "0")}
-                  </span>
-                  {g.name}
+          {data.gamesLibrary.map((g, idx) => {
+            const isTeamGame =
+              g.slug === "charades" || g.slug === "lagos_trivia";
+            const needsTeams = isTeamGame && data.revealedTeams.length === 0;
+            return (
+              <div key={g.id} className="px-4 py-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold text-sm text-[#111827]">
+                    <span className="font-mono text-xs text-[#9CA3AF] mr-2">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    {g.name}
+                  </p>
+                  {canGuestLaunch ? (
+                    needsTeams ? (
+                      <span className="shrink-0 rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 text-[10px] font-semibold">
+                        Reveal Teams first
+                      </span>
+                    ) : (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.94 }}
+                        disabled={launchingId === g.id}
+                        onClick={() => void launchGame(g.id)}
+                        className="shrink-0 rounded-lg bg-[#0E2A1F] text-white px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Play className="h-3 w-3" />
+                        {launchingId === g.id ? "..." : "Play"}
+                      </motion.button>
+                    )
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-[#F7F5F0] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563] capitalize">
+                      {g.format}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#6B7280] leading-relaxed">
+                  {g.description}
                 </p>
-                {canGuestLaunch ? (
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.94 }}
-                    disabled={launchingId === g.id}
-                    onClick={() => void launchGame(g.id)}
-                    className="shrink-0 rounded-lg bg-[#0E2A1F] text-white px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Play className="h-3 w-3" />
-                    {launchingId === g.id ? "..." : "Play"}
-                  </motion.button>
-                ) : (
-                  <span className="shrink-0 rounded-full bg-[#F7F5F0] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563] capitalize">
-                    {g.format}
-                  </span>
-                )}
               </div>
-              <p className="text-xs text-[#6B7280] leading-relaxed">
-                {g.description}
-              </p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

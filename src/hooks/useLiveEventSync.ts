@@ -126,6 +126,13 @@ export function useLiveEventSync<T>({
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("focus", handleFocus);
 
+    // Light safety-net polling for patchy park signal (e.g. silent WebSocket drops)
+    const fallbackPollId = window.setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        scheduleRefresh();
+      }
+    }, 7000);
+
     let cleanupRealtime: (() => void) | undefined;
 
     if (isSupabaseBrowserConfigured()) {
@@ -170,6 +177,7 @@ export function useLiveEventSync<T>({
     }
 
     return () => {
+      window.clearInterval(fallbackPollId);
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
       }

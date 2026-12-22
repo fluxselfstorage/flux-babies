@@ -40,9 +40,14 @@ import type {
 import { normalizeGuestName } from "../randomiser";
 import {
   canForceRevealRound,
+  CHARADES_WORDS_PER_ACTOR,
+  CHARADES_WORDS_PER_TEAM,
+  getCharadesCurrentPromptIndex,
   getEligibleVoters,
   getNextRoundReadyThreshold,
   isAutoPilotVotingGame,
+  TRIVIA_RACE_SECONDS,
+  TRIVIA_SPEED_BONUS_POINTS,
   usesManualReadyNext,
 } from "../game-autopilot";
 
@@ -804,18 +809,20 @@ export function sanitizeActiveGameDTO(params: {
     };
   }
 
-  // Strictly private Zero-Host Charades state
+  // Strictly private Zero-Host Charades state (45s Relay + Opposing Referees)
   let charadesState: ActiveGamePublicDTO["charadesState"];
   if (game.slug === "charades" && charadesStateRaw) {
+    const activeTeams = [...revealedTeams]
+      .filter((t) => t.members.length > 0)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
     const activeTeam =
-      revealedTeams.length > 0
-        ? revealedTeams[
-            charadesStateRaw.activeTeamIndex % revealedTeams.length
-          ]
+      activeTeams.length > 0
+        ? activeTeams[charadesStateRaw.activeTeamIndex % activeTeams.length]
         : null;
-    const myTeam = revealedTeams.find((t) =>
+    const myTeam = activeTeams.find((t) =>
       t.members.some((m) => m.guestId === currentGuestId)
     );
+    const isUnassigned = activeTeams.length > 0 && !myTeam;
     const isMyTeamActive = Boolean(
       activeTeam && myTeam && activeTeam.id === myTeam.id
     );
@@ -823,10 +830,30 @@ export function sanitizeActiveGameDTO(params: {
     const isOpposingTeam = activeTeam
       ? Boolean(myTeam && myTeam.id !== activeTeam.id)
       : !isActorMe;
+    const nextActorGuestId = charadesStateRaw.nextActorGuestId ?? null;
+    const isNextActorMe = Boolean(
+      nextActorGuestId && nextActorGuestId === currentGuestId
+    );
+    const activePromptIdx = getCharadesCurrentPromptIndex(
+      charadesStateRaw,
+      activeTeam?.id ?? null,
+      safeIdx
+    );
+    const safeCharadesIdx =
+      visibleSourcePrompts.length > 0
+        ? activePromptIdx % visibleSourcePrompts.length
+        : 0;
+    // STRICTLY hide secret word from active team's guessers!
+    // Only the Actor and the Opposing Team Referees see the word.
     const secretPromptText =
-      charadesStateRaw.status === "acting" && isActorMe
-        ? visibleSourcePrompts[safeIdx]?.text ?? null
+      charadesStateRaw.status === "acting" && (isActorMe || isOpposingTeam)
+        ? visibleSourcePrompts[safeCharadesIdx]?.text ?? null
         : null;
+    // STRICTLY hide live word feed from active team (both guessers and actor)!
+    // Only Opposing Team Referees see the live feed of scored/skipped words.
+    const opposingLiveFeed = isOpposingTeam
+      ? charadesStateRaw.turnFeed ?? []
+      : undefined;
 
     charadesState = {
       activeTeamIndex: charadesStateRaw.activeTeamIndex,
@@ -836,48 +863,126 @@ export function sanitizeActiveGameDTO(params: {
       actorName: charadesStateRaw.actorGuestId
         ? guestsById.get(charadesStateRaw.actorGuestId)?.displayName ?? null
         : null,
+      nextActorGuestId,
+      nextActorName: nextActorGuestId
+        ? guestsById.get(nextActorGuestId)?.displayName ?? null
+        : null,
+      isNextActorMe,
       isMyTeamActive,
       isActorMe,
       isOpposingTeam,
+      isUnassigned,
       status: charadesStateRaw.status,
       turnEndsAt: charadesStateRaw.turnEndsAt,
+      actorWordsCompleted: charadesStateRaw.actorWordsCompleted ?? 0,
+      wordsPerActor: CHARADES_WORDS_PER_ACTOR,
+      teamProgress: activeTeams.map((t) => ({
+        teamId: t.id,
+        teamName: t.name,
+        color: t.color,
+        score: charadesStateRaw.teamScores?.[t.id] ?? 0,
+        actedCount: (charadesStateRaw.actedGuestIdsByTeam?.[t.id] ?? []).length,
+        totalMembers: t.members.length,
+        wordsCompleted: charadesStateRaw.teamWordsGuessed?.[t.id] ?? 0,
+        targetWords: Math.min(
+          CHARADES_WORDS_PER_TEAM,
+          charadesStateRaw.teamDecks?.[t.id]?.length ?? CHARADES_WORDS_PER_TEAM
+        ),
+      })),
       secretPrompt: secretPromptText,
+      ...(opposingLiveFeed !== undefined ? { opposingLiveFeed } : {}),
       lastOutcome: charadesStateRaw.lastOutcome,
       lastActorName: charadesStateRaw.lastActorName,
       lastTeamName: charadesStateRaw.lastTeamName,
       lastPromptText: charadesStateRaw.lastPromptText,
+      lastTurnPoints: charadesStateRaw.lastTurnPoints,
+      lastTurnGuessedCount: charadesStateRaw.lastTurnGuessedCount,
+      winnerTeamIds: charadesStateRaw.winnerTeamIds,
     };
   }
 
-  // Zero-Host Trivia team lock-in state
+  // Zero-Host Knowledge Rival (4-Min, 30-Q Captain Huddle Race)
   let triviaState: ActiveGamePublicDTO["triviaState"];
   let triviaCorrectChoice: string | undefined;
   if (game.slug === "lagos_trivia") {
-    const myTeam = revealedTeams.find((t) =>
+    const activeTeams = [...revealedTeams]
+      .filter((t) => t.members.length > 0)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const myTeam = activeTeams.find((t) =>
       t.members.some((m) => m.guestId === currentGuestId)
     );
-    const teamAnsMap = rs.trivia?.teamAnswers ?? {};
+    const triviaRaw = rs.trivia;
+    const status = triviaRaw?.status ?? "picking_captains";
+    const totalQuestions = visibleSourcePrompts.length;
+    const myCaptain = myTeam
+      ? triviaRaw?.captainsByTeamId?.[myTeam.id] ?? null
+      : null;
+    const myProg = myTeam ? triviaRaw?.teamProgress?.[myTeam.id] : undefined;
+    const myCurrentIdx = myProg?.currentIndex ?? 0;
+    const myTeamFinished = Boolean(
+      myProg?.finishedAt || (totalQuestions > 0 && myCurrentIdx >= totalQuestions)
+    );
+    const myRawPrompt =
+      status === "racing" && !myTeamFinished && totalQuestions > 0
+        ? visibleSourcePrompts[myCurrentIdx]
+        : null;
+    const myCurrentPrompt = myRawPrompt
+      ? {
+          id: myRawPrompt.id,
+          text: myRawPrompt.text,
+          tag: myRawPrompt.tag,
+          optionA: myRawPrompt.optionA,
+          optionB: myRawPrompt.optionB,
+          optionC: myRawPrompt.optionC,
+          optionD: myRawPrompt.optionD,
+          categoryHint: myRawPrompt.categoryHint,
+        }
+      : null;
+
     triviaState = {
+      status,
       myTeamId: myTeam?.id ?? null,
       myTeamName: myTeam?.name ?? null,
-      myTeamChoice: myTeam ? teamAnsMap[myTeam.id]?.choice ?? null : null,
-      teamAnswers: revealedTeams.map((t) => {
-        const entry = teamAnsMap[t.id];
+      isUnassigned: activeTeams.length > 0 && !myTeam,
+      isMyTeamCaptain: Boolean(myCaptain && myCaptain.guestId === currentGuestId),
+      myTeamCaptainName: myCaptain?.displayName ?? null,
+      raceEndsAt: triviaRaw?.raceEndsAt ?? null,
+      raceDurationSeconds: triviaRaw?.raceDurationSeconds ?? TRIVIA_RACE_SECONDS,
+      totalQuestions,
+      myCurrentQuestionIndex: myCurrentIdx,
+      myCurrentPrompt,
+      myTeamFinished,
+      myTeamFinishedAt: myProg?.finishedAt ?? null,
+      teams: activeTeams.map((t) => {
+        const cap = triviaRaw?.captainsByTeamId?.[t.id] ?? null;
+        const prog = triviaRaw?.teamProgress?.[t.id];
+        const answeredCount = prog ? Object.keys(prog.answers ?? {}).length : 0;
+        const gotBonus = Boolean(prog?.speedBonus);
+        const totalPoints = prog
+          ? prog.correctCount * 10 + (gotBonus ? TRIVIA_SPEED_BONUS_POINTS : 0)
+          : 0;
         return {
           teamId: t.id,
           teamName: t.name,
           color: t.color,
-          locked: Boolean(entry),
-          ...(isRevealed && entry
-            ? { choice: entry.choice, byGuestName: entry.byGuestName }
+          captainName: cap?.displayName ?? null,
+          answeredCount,
+          finished: Boolean(prog?.finishedAt),
+          finishedAt: prog?.finishedAt ?? null,
+          ...(status === "match_over"
+            ? {
+                correctCount: prog?.correctCount ?? 0,
+                totalPoints,
+                speedBonus: gotBonus,
+              }
             : {}),
         };
       }),
+      ...(status === "match_over" && triviaRaw?.winnerTeamIds
+        ? { winnerTeamIds: triviaRaw.winnerTeamIds }
+        : {}),
     };
-    if (isRevealed) {
-      triviaCorrectChoice =
-        rs.correctChoice ?? visibleSourcePrompts[safeIdx]?.answer;
-    }
+    triviaCorrectChoice = undefined;
   }
 
   const eligibleVoters =

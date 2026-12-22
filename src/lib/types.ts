@@ -407,21 +407,58 @@ export interface MafiaGameState {
   villagerInstinctHits?: Record<string, number>;
 }
 
+export interface CharadesFeedItem {
+  promptText: string;
+  outcome: "guessed" | "skipped";
+  actorName: string;
+  teamId: string;
+}
+
 export interface CharadesRoundState {
   activeTeamIndex: number;
   actorGuestId: string | null;
+  nextActorGuestId?: string | null;
+  actorWordsCompleted?: number;
   turnEndsAt: string | null;
-  status: "picking_actor" | "acting" | "turn_result";
+  status: "picking_actor" | "acting" | "turn_result" | "match_over";
   deckOrder?: number[];
   deckCursor?: number;
-  lastOutcome?: "guessed" | "skipped" | "timeout";
+  teamDecks?: Record<string, number[]>;
+  teamCursors?: Record<string, number>;
+  teamScores?: Record<string, number>;
+  teamWordsGuessed?: Record<string, number>;
+  actedGuestIdsByTeam?: Record<string, string[]>;
+  completedTeamIds?: string[];
+  turnFeed?: CharadesFeedItem[];
+  lastOutcome?: "completed_turn" | "timeout" | "guessed" | "skipped";
   lastActorName?: string;
   lastTeamName?: string;
   lastPromptText?: string;
+  lastTurnPoints?: number;
+  lastTurnGuessedCount?: number;
+  winnerTeamIds?: string[];
+  pointsAwarded?: boolean;
+}
+
+export interface TriviaTeamProgress {
+  currentIndex: number;
+  answers: Record<string, "A" | "B" | "C" | "D">;
+  correctCount: number;
+  finishedAt: string | null;
+  speedBonus?: boolean;
 }
 
 export interface TriviaRoundState {
-  teamAnswers: Record<
+  status?: "picking_captains" | "racing" | "match_over";
+  raceDurationSeconds?: number;
+  raceStartedAt?: string | null;
+  raceEndsAt?: string | null;
+  captainsByTeamId?: Record<string, { guestId: string; displayName: string }>;
+  teamProgress?: Record<string, TriviaTeamProgress>;
+  winnerTeamIds?: string[];
+  pointsAwarded?: boolean;
+  // Legacy fallback for any in-flight pre-race session
+  teamAnswers?: Record<
     string,
     {
       choice: "A" | "B" | "C" | "D";
@@ -489,6 +526,7 @@ export interface GameRoundState {
   nextRoundReadyIds?: string[];
   usedQuotes?: string[];
   usedSongIds?: string[];
+  stateVersion?: number;
 }
 
 export interface GameSessionRecord {
@@ -660,37 +698,74 @@ export interface ActiveGamePublicDTO {
     no: number;
     totalNonImpostors: number;
   };
-  // Zero-Host Charades:
+  // Zero-Host Charades (45s Relay + Opposing Referees):
   charadesState?: {
     activeTeamIndex: number;
     activeTeamId: string | null;
     activeTeamName: string;
     actorGuestId: string | null;
     actorName: string | null;
+    nextActorGuestId: string | null;
+    nextActorName: string | null;
+    isNextActorMe: boolean;
     isMyTeamActive: boolean;
     isActorMe: boolean;
     isOpposingTeam: boolean;
+    isUnassigned: boolean;
     status: CharadesRoundState["status"];
     turnEndsAt: string | null;
+    actorWordsCompleted: number;
+    wordsPerActor: number;
+    teamProgress: Array<{
+      teamId: string;
+      teamName: string;
+      color: string;
+      score: number;
+      actedCount: number;
+      totalMembers: number;
+      wordsCompleted: number;
+      targetWords: number;
+    }>;
+    // STRICTLY null for active-team guessers! Only populated for Actor & Opposing Team Referees.
     secretPrompt: string | null;
+    // STRICTLY undefined for active-team guessers! Only populated for Opposing Team Referees.
+    opposingLiveFeed?: CharadesFeedItem[];
     lastOutcome?: CharadesRoundState["lastOutcome"];
     lastActorName?: string;
     lastTeamName?: string;
     lastPromptText?: string;
+    lastTurnPoints?: number;
+    lastTurnGuessedCount?: number;
+    winnerTeamIds?: string[];
   };
-  // Zero-Host Trivia:
+  // Zero-Host Knowledge Rival (4-Min, 30-Q Huddle Race):
   triviaState?: {
+    status: "picking_captains" | "racing" | "match_over";
     myTeamId: string | null;
     myTeamName: string | null;
-    myTeamChoice: string | null;
-    teamAnswers: Array<{
+    isUnassigned: boolean;
+    isMyTeamCaptain: boolean;
+    myTeamCaptainName: string | null;
+    raceEndsAt: string | null;
+    raceDurationSeconds: number;
+    totalQuestions: number;
+    myCurrentQuestionIndex: number;
+    myCurrentPrompt: Omit<GamePrompt, "answer"> | null;
+    myTeamFinished: boolean;
+    myTeamFinishedAt: string | null;
+    teams: Array<{
       teamId: string;
       teamName: string;
       color: string;
-      locked: boolean;
-      choice?: string;
-      byGuestName?: string;
+      captainName: string | null;
+      answeredCount: number;
+      finished: boolean;
+      finishedAt: string | null;
+      correctCount?: number;
+      totalPoints?: number;
+      speedBonus?: boolean;
     }>;
+    winnerTeamIds?: string[];
   };
 }
 

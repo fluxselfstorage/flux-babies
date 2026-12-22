@@ -264,14 +264,14 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     engineType: "digital_assisted",
     vibeTag: "fun",
     description:
-      "Fast, hilarious acting with short visual prompts — zero words allowed, 60 seconds on the clock.",
+      "45-second team relay! 4 words per actor (20 per team). Only the Actor and Opposing Team Referees see the word — zero cheating, zero spoilers.",
     format: "team",
     phoneInvolvement: "low",
     participantCount: "Teams",
     durationMinutes: 15,
     instructions:
-      "On your team's turn, step up as Actor to reveal your secret word. Act without speaking — the opposing team confirms when your squad nails it!",
-    scoringRules: "+10 team points per guessed prompt within 60 seconds.",
+      "Each teammate acts for 45 seconds (4 words per actor, 20 words per team from separate decks). Your guessers see NO words — the Opposing Team watches as Referees and taps +10 when your squad shouts it right!",
+    scoringRules: "+10 team points per guessed word (4 words per actor, 20 per team).",
     requiredMaterials: "Phones only",
     prompts: [
       { id: "ch-1", text: "Swatting a mosquito", tag: "fun" },
@@ -298,24 +298,40 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
       { id: "ch-22", text: "Getting chased by a dog", tag: "fun" },
       { id: "ch-23", text: "Winning the lottery", tag: "fun" },
       { id: "ch-24", text: "Opening a tight jar", tag: "fun" },
+      { id: "ch-25", text: "Riding a bull", tag: "fun" },
+      { id: "ch-26", text: "Tying a gele", tag: "fun" },
+      { id: "ch-27", text: "Driving in Lagos traffic", tag: "fun" },
+      { id: "ch-28", text: "Pounding yam", tag: "fun" },
+      { id: "ch-29", text: "Stubbing your toe", tag: "fun" },
+      { id: "ch-30", text: "Blowing out candles", tag: "fun" },
+      { id: "ch-31", text: "Walking a tightrope", tag: "fun" },
+      { id: "ch-32", text: "Flipping pancakes", tag: "fun" },
+      { id: "ch-33", text: "Parallel parking", tag: "fun" },
+      { id: "ch-34", text: "Stepping on a Lego", tag: "fun" },
+      { id: "ch-35", text: "Ironing a hot shirt", tag: "fun" },
+      { id: "ch-36", text: "Catching a giant fish", tag: "fun" },
+      { id: "ch-37", text: "Moonwalking", tag: "fun" },
+      { id: "ch-38", text: "Taking a cold shower", tag: "fun" },
+      { id: "ch-39", text: "Negotiating market price", tag: "fun" },
+      { id: "ch-40", text: "Falling asleep in a meeting", tag: "fun" },
     ],
   },
   {
     id: "game-lagos-trivia",
     slug: "lagos_trivia",
-    name: "General Knowledge & Crew Trivia",
+    name: "Knowledge Rival",
     category: "Trivia",
     engineType: "digital_assisted",
     vibeTag: "fun",
     description:
-      "25 rapid-fire multiple-choice questions — mostly general knowledge & pop culture, with a few group chat throwbacks.",
+      "4-minute, 30-question huddle race! Split into opposite corners, nominate 1 Team Captain, and whisper your way to the trophy.",
     format: "team",
     phoneInvolvement: "medium",
     participantCount: "Teams",
-    durationMinutes: 15,
+    durationMinutes: 10,
     instructions:
-      "First teammate to tap A, B, C, or D locks in your team's answer within 25 seconds. Right answers score +10 team points!",
-    scoringRules: "+10 team points per correct answer.",
+      "Huddle separately so the other team can't hear your answers! Nominate 1 Team Captain to tap A, B, C, or D as you race through 30 questions in 4 minutes.",
+    scoringRules: "+10 pts per correct answer. +20 Speed Bonus for the first team to finish (min 10 right)!",
     requiredMaterials: "Phones only",
     prompts: [
       { id: "lt-1", text: "Which planet is known as the Red Planet?", optionA: "Venus", optionB: "Mars", optionC: "Jupiter", optionD: "Saturn", answer: "B", tag: "fun" },
@@ -343,6 +359,11 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
       { id: "lt-23", text: "How many players from one team are on the court in a basketball game?", optionA: "4", optionB: "5", optionC: "6", optionD: "7", answer: "B", tag: "fun" },
       { id: "lt-24", text: "Which weight did David expose Abolaji fighting for his life on at the gym?", optionA: "10kg", optionB: "25kg", optionC: "40kg", optionD: "50kg", answer: "A", tag: "fun" },
       { id: "lt-25", text: "Which African country has won the most AFCON titles?", optionA: "Nigeria", optionB: "Cameroon", optionC: "Egypt", optionD: "Ghana", answer: "C", tag: "fun" },
+      { id: "lt-26", text: "What is the only food that naturally never spoils — even after thousands of years?", optionA: "Rice", optionB: "Honey", optionC: "Salt pork", optionD: "Olive oil", answer: "B", tag: "fun" },
+      { id: "lt-27", text: "How many bones does a shark have in its entire body?", optionA: "0", optionB: "42", optionC: "108", optionD: "206", answer: "A", tag: "fun" },
+      { id: "lt-28", text: "If you pass the person in 2nd place in a race, what place are you in?", optionA: "1st", optionB: "2nd", optionC: "3rd", optionD: "Last", answer: "B", tag: "fun" },
+      { id: "lt-29", text: "Which animal has three hearts and blue blood?", optionA: "Squid", optionB: "Jellyfish", optionC: "Octopus", optionD: "Whale", answer: "C", tag: "fun" },
+      { id: "lt-30", text: "Which month of the year has 28 days?", optionA: "February only", optionB: "Every month", optionC: "April & June", optionD: "December", answer: "B", tag: "fun" },
     ],
   },
   {
@@ -455,6 +476,15 @@ export function isLegacySeededGame(game: {
   name: string;
   prompts: GamePrompt[];
 }): boolean {
+  if (game.slug === "charades" && game.prompts.length < 40) {
+    return true;
+  }
+  if (
+    game.slug === "lagos_trivia" &&
+    (game.prompts.length < 30 || game.name !== "Knowledge Rival")
+  ) {
+    return true;
+  }
   const markers = LEGACY_GAME_MARKERS[game.slug];
   if (!markers) return false;
   const blob = `${game.name}\n${game.prompts.map((p) => p.text).join("\n")}`;

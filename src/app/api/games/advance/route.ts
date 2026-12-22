@@ -6,7 +6,7 @@ import { getRepository } from "@/lib/data";
 const schema = z.object({
   sessionId: z.string().min(1).max(120),
   roundNumber: z.number().int().min(1),
-  phase: z.enum(["voting", "revealed", "last_shot", "mafia", "charades"]),
+  phase: z.enum(["voting", "revealed", "last_shot", "mafia", "charades", "trivia"]),
 });
 
 export async function POST(req: Request) {
