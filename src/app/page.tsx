@@ -11,12 +11,12 @@ async function HomeContent() {
   const session = await getGuestSession();
 
   if (session) {
-    const guest = await repo.getGuestById(session.guestId);
-    if (guest && guest.sessionVersion === session.sessionVersion) {
-      const dashboard = await repo.getGuestDashboard(guest.id);
-      if (dashboard) {
-        return <GuestDashboard initialData={dashboard} />;
-      }
+    const res = await repo.getGuestDashboardForSession({
+      guestId: session.guestId,
+      sessionVersion: session.sessionVersion,
+    });
+    if (res.status === "ok") {
+      return <GuestDashboard initialData={res.dashboard} />;
     }
   }
 

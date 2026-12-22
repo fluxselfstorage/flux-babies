@@ -617,3 +617,47 @@ VALUES
   ('11111111-1111-4111-8111-111111111111', 'awards', 'Awards & Crownings', 'Give flowers', 'Superlatives, secret mission reveals, and official bragging rights.', '4:45 PM', 7),
   ('11111111-1111-4111-8111-111111111111', 'closing', 'Golden Hour Wind-Down', 'Memories locked', 'Group photos, wind-down tunes, and safe journeys home.', '5:30 PM', 8)
 ON CONFLICT (event_id, stage_key) DO NOTHING;
+
+-- ----------------------------------------------------------------------------
+-- 10. Single-Query Guest Bundle RPC (Collapses ~19 PostgREST calls into 1)
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.get_guest_bundle(p_event_id UUID DEFAULT NULL)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH target_event AS (
+    SELECT *
+    FROM public.events
+    WHERE (p_event_id IS NOT NULL AND id = p_event_id)
+       OR p_event_id IS NULL
+    ORDER BY created_at ASC
+    LIMIT 1
+  )
+  SELECT jsonb_build_object(
+    'event', to_jsonb(e),
+    'stages', COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.sort_order ASC) FROM public.event_stages s WHERE s.event_id = e.id), '[]'::jsonb),
+    'guests', COALESCE((SELECT jsonb_agg(to_jsonb(g)) FROM public.event_guests g WHERE g.event_id = e.id), '[]'::jsonb),
+    'announcements', COALESCE((SELECT jsonb_agg(to_jsonb(a)) FROM public.announcements a WHERE a.event_id = e.id), '[]'::jsonb),
+    'teams', COALESCE((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.sort_order ASC) FROM public.teams t WHERE t.event_id = e.id), '[]'::jsonb),
+    'team_members', COALESCE((SELECT jsonb_agg(to_jsonb(tm)) FROM public.team_members tm WHERE tm.event_id = e.id), '[]'::jsonb),
+    'pairing_rounds', COALESCE((SELECT jsonb_agg(to_jsonb(pr)) FROM public.pairing_rounds pr WHERE pr.event_id = e.id), '[]'::jsonb),
+    'pairing_members', COALESCE((SELECT jsonb_agg(to_jsonb(pm)) FROM public.pairing_members pm WHERE pm.event_id = e.id), '[]'::jsonb),
+    'surprises', COALESCE((SELECT jsonb_agg(to_jsonb(sp)) FROM public.surprises sp WHERE sp.event_id = e.id), '[]'::jsonb),
+    'songs', COALESCE((SELECT jsonb_agg(to_jsonb(sg)) FROM public.song_submissions sg WHERE sg.event_id = e.id), '[]'::jsonb),
+    'games', COALESCE((SELECT jsonb_agg(to_jsonb(gm)) FROM public.games gm WHERE gm.event_id = e.id), '[]'::jsonb),
+    'game_sessions', COALESCE((SELECT jsonb_agg(to_jsonb(gs)) FROM public.game_sessions gs WHERE gs.event_id = e.id AND gs.status = 'active'), '[]'::jsonb),
+    'game_scores', COALESCE((SELECT jsonb_agg(to_jsonb(sc)) FROM public.game_scores sc WHERE sc.event_id = e.id), '[]'::jsonb),
+    'polls', COALESCE((SELECT jsonb_agg(to_jsonb(pl)) FROM public.polls pl WHERE pl.event_id = e.id), '[]'::jsonb),
+    'poll_options', COALESCE((SELECT jsonb_agg(to_jsonb(po)) FROM public.poll_options po WHERE po.event_id = e.id), '[]'::jsonb),
+    'votes', COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM public.votes v WHERE v.event_id = e.id), '[]'::jsonb),
+    'awards', COALESCE((SELECT jsonb_agg(to_jsonb(aw) ORDER BY aw.sort_order ASC) FROM public.awards aw WHERE aw.event_id = e.id), '[]'::jsonb),
+    'award_votes', COALESCE((SELECT jsonb_agg(to_jsonb(av)) FROM public.award_votes av WHERE av.event_id = e.id), '[]'::jsonb)
+  )
+  FROM target_event e;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_guest_bundle(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_guest_bundle(UUID) TO service_role;

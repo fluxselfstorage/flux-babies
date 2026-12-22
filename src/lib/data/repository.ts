@@ -51,7 +51,6 @@ export interface EventUpdatePatch {
 export interface CreateGuestInput {
   displayName: string;
   rsvpStatus?: RsvpStatus;
-  dietaryNote?: string;
   contributionStatus?: ContributionStatus;
   contributionAmount?: number;
   contributionNote?: string;
@@ -60,7 +59,6 @@ export interface CreateGuestInput {
 export interface UpdateGuestAdminInput {
   displayName?: string;
   rsvpStatus?: RsvpStatus;
-  dietaryNote?: string;
   contributionStatus?: ContributionStatus;
   contributionAmount?: number;
   contributionNote?: string;
@@ -185,6 +183,17 @@ export interface EventRepository {
 
   getGuestDashboard(guestId: string): Promise<GuestDashboardDTO | null>;
 
+  getGuestDashboardForSession(params: {
+    guestId: string;
+    sessionVersion: number;
+    ifNoneMatchSyncVersion?: number;
+    isBackgroundPoll?: boolean;
+  }): Promise<
+    | { status: "ok"; dashboard: GuestDashboardDTO; syncVersion: number }
+    | { status: "not_modified"; syncVersion: number }
+    | { status: "unauthorized" }
+  >;
+
   updateGuestRsvp(
     guestId: string,
     rsvpStatus: RsvpStatus,
@@ -277,23 +286,10 @@ export interface EventRepository {
     trackIds: string[];
   }>;
 
-  createParkQuote(
-    guestId: string,
-    quoteText: string,
-    saidBy: string
-  ): Promise<{ ok: true; id: string } | { ok: false; error: string; status: number }>;
-
-  moderateParkQuote(
-    adminName: string,
-    quoteId: string,
-    isHidden: boolean
-  ): Promise<void>;
-
-  deleteParkQuote(adminName: string, quoteId: string): Promise<void>;
-
   submitGameResponse(
     guestId: string,
-    choice: string
+    choice: string,
+    expectedSessionVersion?: number
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }>;
 
   advanceGameRound(
@@ -303,7 +299,8 @@ export interface EventRepository {
       roundNumber: number;
       phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades" | "trivia";
       manual?: boolean;
-    }
+    },
+    expectedSessionVersion?: number
   ): Promise<
     | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
     | { ok: false; error: string; status: number }

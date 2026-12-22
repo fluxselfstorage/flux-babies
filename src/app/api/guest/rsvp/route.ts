@@ -4,7 +4,7 @@ import { requireGuest } from "@/lib/auth/guards";
 import { getRepository } from "@/lib/data";
 
 const rsvpSchema = z.object({
-  rsvpStatus: z.enum(["pending", "going", "maybe", "not_going"]),
+  rsvpStatus: z.enum(["pending", "going", "not_going"]),
   funFact: z.string().max(280).optional(),
 });
 

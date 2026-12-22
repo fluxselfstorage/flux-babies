@@ -56,7 +56,6 @@ import {
   buildAwardAdminDTOs,
   buildGameScoreAdminDTOs,
   buildLeaderboardDTO,
-  buildParkQuoteAdminDTOs,
   buildPollAdminDTOs,
   buildSongAdminDTOs,
   buildInvitePreviewDTO,
@@ -182,7 +181,6 @@ function loadState(): DemoState {
         parsed.event.contributionAccountName ??= "Ayomide Aderotoye";
         parsed.event.contributionAmountNote ??=
           "Token: ₦6k–₦15k · DM receipt to Ayomide";
-        parsed.parkQuotes ??= [];
         parsed.games ??= CURATED_GAMES_LIBRARY.map((g) => ({
           ...g,
           eventId: parsed.event.id,
@@ -469,7 +467,7 @@ export class DemoFileRepository implements EventRepository {
 
     return sanitizeGuestDashboard({
       mode: "demo",
-      event: state.event,
+      event: { ...state.event, syncVersion: state.version },
       stages: state.stages,
       currentGuest: guest,
       allGuests: state.guests,
@@ -478,8 +476,6 @@ export class DemoFileRepository implements EventRepository {
       pairingRounds: buildPairingRoundDTOs(state),
       surprises: state.surprises,
       songs: state.songs,
-      songVotes: state.songVotes,
-      parkQuotes: state.parkQuotes,
       games: state.games,
       gameSessions: state.gameSessions,
       gameScores: state.gameScores,
@@ -489,6 +485,50 @@ export class DemoFileRepository implements EventRepository {
       awards: state.awards,
       awardVotes: state.awardVotes,
     });
+  }
+
+  async getGuestDashboardForSession(params: {
+    guestId: string;
+    sessionVersion: number;
+    ifNoneMatchSyncVersion?: number;
+    isBackgroundPoll?: boolean;
+  }): Promise<
+    | { status: "ok"; dashboard: GuestDashboardDTO; syncVersion: number }
+    | { status: "not_modified"; syncVersion: number }
+    | { status: "unauthorized" }
+  > {
+    const state = loadState();
+    const guest = state.guests.find((g) => g.id === params.guestId);
+    if (!guest || guest.sessionVersion !== params.sessionVersion) {
+      return { status: "unauthorized" };
+    }
+    if (
+      params.ifNoneMatchSyncVersion !== undefined &&
+      params.ifNoneMatchSyncVersion === state.version
+    ) {
+      return { status: "not_modified", syncVersion: state.version };
+    }
+    const dashboard = sanitizeGuestDashboard({
+      mode: "demo",
+      event: { ...state.event, syncVersion: state.version },
+      stages: state.stages,
+      currentGuest: guest,
+      allGuests: state.guests,
+      announcements: state.announcements,
+      teams: buildTeamDTOs(state),
+      pairingRounds: buildPairingRoundDTOs(state),
+      surprises: state.surprises,
+      songs: state.songs,
+      games: state.games,
+      gameSessions: state.gameSessions,
+      gameScores: state.gameScores,
+      polls: state.polls,
+      pollOptions: state.pollOptions,
+      pollVotes: state.pollVotes,
+      awards: state.awards,
+      awardVotes: state.awardVotes,
+    });
+    return { status: "ok", dashboard, syncVersion: state.version };
   }
 
   async updateGuestRsvp(
@@ -542,7 +582,7 @@ export class DemoFileRepository implements EventRepository {
 
     if (!guest.checkedInAt) {
       guest.checkedInAt = new Date().toISOString();
-      if (guest.rsvpStatus === "pending" || guest.rsvpStatus === "maybe") {
+      if (guest.rsvpStatus === "pending") {
         guest.rsvpStatus = "going";
       }
       // Promote drafted mission/nickname or auto-assign from active pool
@@ -721,7 +761,6 @@ export class DemoFileRepository implements EventRepository {
       songs: buildSongAdminDTOs(state.songs, guestsById).sort(
         (a, b) => b.createdAt.localeCompare(a.createdAt)
       ),
-      parkQuotes: buildParkQuoteAdminDTOs(state.parkQuotes, guestsById),
       games: state.games,
       gameSessions: [...state.gameSessions].sort((a, b) =>
         (b.startedAt ?? "").localeCompare(a.startedAt ?? "")
@@ -950,7 +989,6 @@ export class DemoFileRepository implements EventRepository {
       inviteCode,
       pinHash: hashPin(oneTimePin),
       rsvpStatus: input.rsvpStatus ?? "pending",
-      dietaryNote: (input.dietaryNote ?? "").trim(),
       funFact: "",
       contributionStatus:
         input.contributionStatus ??
@@ -991,8 +1029,6 @@ export class DemoFileRepository implements EventRepository {
       guest.normalizedName = normalizeGuestName(guest.displayName);
     }
     if (input.rsvpStatus !== undefined) guest.rsvpStatus = input.rsvpStatus;
-    if (input.dietaryNote !== undefined)
-      guest.dietaryNote = input.dietaryNote.trim();
     if (input.contributionStatus !== undefined)
       guest.contributionStatus = input.contributionStatus;
     if (input.contributionAmount !== undefined)
@@ -1047,10 +1083,6 @@ export class DemoFileRepository implements EventRepository {
       (m) => m.guestId !== guestId
     );
     state.songs = state.songs.filter((s) => s.guestId !== guestId);
-    state.songVotes = state.songVotes.filter((v) => v.guestId !== guestId);
-    state.parkQuotes = state.parkQuotes.filter(
-      (q) => q.submittedByGuestId !== guestId
-    );
     state.pollVotes = state.pollVotes.filter((v) => v.guestId !== guestId);
     state.awardVotes = state.awardVotes.filter(
       (v) => v.voterGuestId !== guestId && v.nomineeGuestId !== guestId
@@ -1075,24 +1107,14 @@ export class DemoFileRepository implements EventRepository {
     const target = state.guests.find((g) => g.id === targetGuestId);
     if (!source || !target) throw new Error("Source or target guest not found.");
 
-    // Merge RSVP (prefer going > maybe > pending > not_going)
+    // Merge RSVP (prefer going > pending > not_going)
     const rsvpRank: Record<RsvpStatus, number> = {
-      going: 4,
-      maybe: 3,
+      going: 3,
       pending: 2,
       not_going: 1,
     };
     if (rsvpRank[source.rsvpStatus] > rsvpRank[target.rsvpStatus]) {
       target.rsvpStatus = source.rsvpStatus;
-    }
-    if (!target.dietaryNote && source.dietaryNote) {
-      target.dietaryNote = source.dietaryNote;
-    } else if (
-      source.dietaryNote &&
-      target.dietaryNote &&
-      source.dietaryNote !== target.dietaryNote
-    ) {
-      target.dietaryNote = `${target.dietaryNote}; ${source.dietaryNote}`;
     }
 
     if (!target.funFact && source.funFact) {
@@ -1105,11 +1127,6 @@ export class DemoFileRepository implements EventRepository {
       target.funFact = `${target.funFact} | ${source.funFact}`;
     }
 
-    for (const q of state.parkQuotes) {
-      if (q.submittedByGuestId === sourceGuestId) {
-        q.submittedByGuestId = targetGuestId;
-      }
-    }
     for (const sc of state.gameScores) {
       if (sc.guestId === sourceGuestId) sc.guestId = targetGuestId;
     }
@@ -1173,30 +1190,12 @@ export class DemoFileRepository implements EventRepository {
       target.contributionNote = source.contributionNote;
     }
 
-    // Reassign songs & deduplicate votes
+    // Reassign songs
     for (const song of state.songs) {
       if (song.guestId === sourceGuestId) {
         song.guestId = targetGuestId;
       }
     }
-    const targetVotedSongs = new Set(
-      state.songVotes
-        .filter((v) => v.guestId === targetGuestId)
-        .map((v) => v.songId)
-    );
-    const nextVotes = [];
-    for (const v of state.songVotes) {
-      if (v.guestId === sourceGuestId) {
-        if (!targetVotedSongs.has(v.songId)) {
-          v.guestId = targetGuestId;
-          targetVotedSongs.add(v.songId);
-          nextVotes.push(v);
-        }
-      } else {
-        nextVotes.push(v);
-      }
-    }
-    state.songVotes = nextVotes;
 
     // Reassign team membership if target doesn't already have one
     const targetHasTeam = state.teamMembers.some(
@@ -1688,7 +1687,6 @@ export class DemoFileRepository implements EventRepository {
   async deleteSong(adminName: string, songId: string): Promise<void> {
     const state = loadState();
     state.songs = state.songs.filter((s) => s.id !== songId);
-    state.songVotes = state.songVotes.filter((v) => v.songId !== songId);
     logActivity(state, "admin", adminName, "song_deleted", { songId });
     persistState(state);
   }
@@ -1705,65 +1703,25 @@ export class DemoFileRepository implements EventRepository {
     return { playlistUrl: state.event.spotifyPlaylistUrl, trackIds };
   }
 
-  async createParkQuote(
-    guestId: string,
-    quoteText: string,
-    saidBy: string
-  ): Promise<{ ok: true; id: string } | { ok: false; error: string; status: number }> {
-    const state = loadState();
-    const guest = state.guests.find((g) => g.id === guestId);
-    if (!guest) return { ok: false, error: "Guest not found.", status: 404 };
-    const id = crypto.randomUUID();
-    state.parkQuotes.unshift({
-      id,
-      eventId: state.event.id,
-      quoteText: quoteText.trim().slice(0, 220),
-      saidBy: saidBy.trim().slice(0, 60),
-      submittedByGuestId: guestId,
-      isHidden: false,
-      createdAt: new Date().toISOString(),
-    });
-    logActivity(state, "guest", guest.displayName, "quote_posted", {
-      saidBy: saidBy.trim(),
-    });
-    persistState(state);
-    return { ok: true, id };
-  }
-
-  async moderateParkQuote(
-    adminName: string,
-    quoteId: string,
-    isHidden: boolean
-  ): Promise<void> {
-    const state = loadState();
-    const q = state.parkQuotes.find((item) => item.id === quoteId);
-    if (!q) throw new Error("Quote not found");
-    q.isHidden = isHidden;
-    logActivity(
-      state,
-      "admin",
-      adminName,
-      isHidden ? "quote_hidden" : "quote_unhidden",
-      { quoteId }
-    );
-    persistState(state);
-  }
-
-  async deleteParkQuote(adminName: string, quoteId: string): Promise<void> {
-    const state = loadState();
-    state.parkQuotes = state.parkQuotes.filter((q) => q.id !== quoteId);
-    logActivity(state, "admin", adminName, "quote_deleted", { quoteId });
-    persistState(state);
-  }
-
   async submitGameResponse(
     guestId: string,
-    choice: string
+    choice: string,
+    expectedSessionVersion?: number
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
     const state = loadState();
     const guest = state.guests.find((g) => g.id === guestId);
     if (!guest) {
       return { ok: false, error: "Guest record not found.", status: 404 };
+    }
+    if (
+      expectedSessionVersion !== undefined &&
+      guest.sessionVersion !== expectedSessionVersion
+    ) {
+      return {
+        ok: false,
+        error: "Session expired. Please sign in again.",
+        status: 401,
+      };
     }
     const session = state.gameSessions.find((s) => s.status === "active");
     if (!session) {
@@ -2154,7 +2112,8 @@ export class DemoFileRepository implements EventRepository {
       roundNumber: number;
       phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades" | "trivia";
       manual?: boolean;
-    }
+    },
+    expectedSessionVersion?: number
   ): Promise<
     | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
     | { ok: false; error: string; status: number }
@@ -2163,6 +2122,16 @@ export class DemoFileRepository implements EventRepository {
     const guest = state.guests.find((g) => g.id === guestId);
     if (!guest) {
       return { ok: false, error: "Guest record not found.", status: 404 };
+    }
+    if (
+      expectedSessionVersion !== undefined &&
+      guest.sessionVersion !== expectedSessionVersion
+    ) {
+      return {
+        ok: false,
+        error: "Session expired. Please sign in again.",
+        status: 401,
+      };
     }
     const session = state.gameSessions.find((s) => s.status === "active");
     if (!session) {

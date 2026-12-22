@@ -19,13 +19,11 @@ import type {
   GuestRecord,
   PairingMemberRecord,
   PairingRoundRecord,
-  ParkQuoteRecord,
   PollOptionRecord,
   PollRecord,
   PollVoteRecord,
   PoolItem,
   SongSubmissionRecord,
-  SongVoteRecord,
   SurpriseRecord,
   TeamMemberRecord,
   TeamRecord,
@@ -46,8 +44,6 @@ export interface DemoState {
   nicknamePool: PoolItem[];
   surprises: SurpriseRecord[];
   songs: SongSubmissionRecord[];
-  songVotes: SongVoteRecord[];
-  parkQuotes: ParkQuoteRecord[];
   games: GameRecord[];
   gameSessions: GameSessionRecord[];
   gameScores: GameScoreRecord[];
@@ -221,7 +217,6 @@ export function createDemoSeedState(): DemoState {
     code: string;
     pin: string;
     rsvp: GuestRecord["rsvpStatus"];
-    dietary: string;
     funFact?: string;
     contribStatus: GuestRecord["contributionStatus"];
     contribAmt: number;
@@ -233,7 +228,6 @@ export function createDemoSeedState(): DemoState {
       code: "AYO-201",
       pin: "2312",
       rsvp: "going",
-      dietary: "Extra spicy small chops, no dry vibes",
       funFact: "I secretly rank everyone's Lagos playlist taste in my notes app.",
       contribStatus: "paid",
       contribAmt: 10000,
@@ -245,7 +239,6 @@ export function createDemoSeedState(): DemoState {
       code: "DAV-404",
       pin: "1234",
       rsvp: "going",
-      dietary: "No disposable cups pls lol",
       funFact: "I have a secret Taylor Swift gym playlist nobody knows about.",
       contribStatus: "paid",
       contribAmt: 10000,
@@ -257,7 +250,6 @@ export function createDemoSeedState(): DemoState {
       code: "AMU-777",
       pin: "2468",
       rsvp: "going",
-      dietary: "Vegetarian options please",
       funFact: "Once attended a client call from a danfo in Third Mainland traffic.",
       contribStatus: "partial",
       contribAmt: 6000,
@@ -269,7 +261,6 @@ export function createDemoSeedState(): DemoState {
       code: "ARA-318",
       pin: "3579",
       rsvp: "going",
-      dietary: "Sweet drinks & wings",
       contribStatus: "paid",
       contribAmt: 8000,
       contribNote: "Confirmed",
@@ -280,7 +271,6 @@ export function createDemoSeedState(): DemoState {
       code: "ADE-512",
       pin: "4411",
       rsvp: "going",
-      dietary: "Anything grilled",
       contribStatus: "paid",
       contribAmt: 10000,
       contribNote: "Confirmed",
@@ -291,7 +281,6 @@ export function createDemoSeedState(): DemoState {
       code: "BOL-809",
       pin: "5522",
       rsvp: "going",
-      dietary: "Standard",
       contribStatus: "unpaid",
       contribAmt: 0,
       contribNote: "20k senior man invoice pending",
@@ -301,8 +290,7 @@ export function createDemoSeedState(): DemoState {
       name: "Olaoluwa Matthew",
       code: "OLA-620",
       pin: "6633",
-      rsvp: "maybe",
-      dietary: "",
+      rsvp: "pending",
       contribStatus: "unpaid",
       contribAmt: 0,
       contribNote: "",
@@ -313,7 +301,6 @@ export function createDemoSeedState(): DemoState {
       code: "TOA-914",
       pin: "7744",
       rsvp: "going",
-      dietary: "",
       contribStatus: "unpaid",
       contribAmt: 0,
       contribNote: "",
@@ -324,7 +311,6 @@ export function createDemoSeedState(): DemoState {
       code: "FEB-105",
       pin: "8855",
       rsvp: "pending",
-      dietary: "",
       contribStatus: "unpaid",
       contribAmt: 0,
       contribNote: "",
@@ -335,7 +321,6 @@ export function createDemoSeedState(): DemoState {
       code: "FAV-228",
       pin: "9966",
       rsvp: "pending",
-      dietary: "",
       contribStatus: "unpaid",
       contribAmt: 0,
       contribNote: "",
@@ -346,7 +331,6 @@ export function createDemoSeedState(): DemoState {
       code: "OLA-339",
       pin: "1122",
       rsvp: "pending",
-      dietary: "",
       contribStatus: "unpaid",
       contribAmt: 0,
       contribNote: "",
@@ -378,7 +362,6 @@ export function createDemoSeedState(): DemoState {
     inviteCode: c.code,
     pinHash: hashPin(c.pin),
     rsvpStatus: c.rsvp,
-    dietaryNote: c.dietary,
     funFact: c.funFact ?? "",
     contributionStatus: c.contribStatus,
     contributionAmount: c.contribAmt,
@@ -557,36 +540,6 @@ export function createDemoSeedState(): DemoState {
     createdAt: now,
   }));
 
-  const songVotes: SongVoteRecord[] = [
-    { id: "sv-1", eventId: EVENT_ID, songId: "song-1", guestId: "g-ara", createdAt: now },
-    { id: "sv-2", eventId: EVENT_ID, songId: "song-1", guestId: "g-david", createdAt: now },
-    { id: "sv-3", eventId: EVENT_ID, songId: "song-1", guestId: "g-amuza", createdAt: now },
-    { id: "sv-4", eventId: EVENT_ID, songId: "song-2", guestId: "g-ayomide-a", createdAt: now },
-    { id: "sv-5", eventId: EVENT_ID, songId: "song-2", guestId: "g-bolaji", createdAt: now },
-    { id: "sv-6", eventId: EVENT_ID, songId: "song-3", guestId: "g-ayomide-b", createdAt: now },
-  ];
-
-  const parkQuotes: ParkQuoteRecord[] = [
-    {
-      id: "pq-1",
-      eventId: EVENT_ID,
-      quoteText: "We don't call it tax fraud, it's called tax planning.",
-      saidBy: "Amuza",
-      submittedByGuestId: "g-david",
-      isHidden: false,
-      createdAt: now,
-    },
-    {
-      id: "pq-2",
-      eventId: EVENT_ID,
-      quoteText: "200 naira is paper, not a token.",
-      saidBy: "Ayomide Aderotoye",
-      submittedByGuestId: "g-ara",
-      isHidden: false,
-      createdAt: now,
-    },
-  ];
-
   const games: GameRecord[] = CURATED_GAMES_LIBRARY.map((g) => ({
     ...g,
     eventId: EVENT_ID,
@@ -655,8 +608,6 @@ export function createDemoSeedState(): DemoState {
     nicknamePool,
     surprises,
     songs,
-    songVotes,
-    parkQuotes,
     games,
     gameSessions,
     gameScores,

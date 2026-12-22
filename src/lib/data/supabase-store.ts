@@ -52,7 +52,6 @@ import {
   buildAwardAdminDTOs,
   buildGameScoreAdminDTOs,
   buildLeaderboardDTO,
-  buildParkQuoteAdminDTOs,
   buildPollAdminDTOs,
   buildSongAdminDTOs,
   buildInvitePreviewDTO,
@@ -104,7 +103,6 @@ import type {
   PairingMemberRecord,
   PairingRoundDTO,
   PairingRoundRecord,
-  ParkQuoteRecord,
   PollOptionRecord,
   PollRecord,
   PollVoteRecord,
@@ -114,7 +112,6 @@ import type {
   SongCategory,
   SongStatus,
   SongSubmissionRecord,
-  SongVoteRecord,
   SurpriseRecord,
   TeamMemberRecord,
   TeamRecord,
@@ -157,6 +154,7 @@ function mapEvent(row: any): EventConfig {
     contributionAccountNumber: row.contribution_account_number ?? "",
     contributionAccountName: row.contribution_account_name ?? "",
     contributionAmountNote: row.contribution_amount_note ?? "",
+    syncVersion: Number(row.sync_version ?? 1),
     createdAt: row.created_at,
   };
 }
@@ -182,8 +180,9 @@ function mapGuest(row: any): GuestRecord {
     normalizedName: row.normalized_name,
     inviteCode: row.invite_code,
     pinHash: row.pin_hash,
-    rsvpStatus: row.rsvp_status,
-    dietaryNote: row.dietary_note ?? "",
+    rsvpStatus: (row.rsvp_status === "going" || row.rsvp_status === "not_going"
+      ? row.rsvp_status
+      : "pending") as RsvpStatus,
     funFact: row.fun_fact ?? "",
     contributionStatus: row.contribution_status,
     contributionAmount: Number(row.contribution_amount ?? 0),
@@ -305,16 +304,6 @@ function mapSong(row: any): SongSubmissionRecord {
   };
 }
 
-function mapSongVote(row: any): SongVoteRecord {
-  return {
-    id: row.id,
-    eventId: row.event_id,
-    songId: row.song_id,
-    guestId: row.guest_id,
-    createdAt: row.created_at,
-  };
-}
-
 function mapHistory(row: any): AssignmentHistoryRecord {
   return {
     id: row.id,
@@ -334,18 +323,6 @@ function mapActivityLog(row: any): ActivityLogRecord {
     actorName: row.actor_name,
     action: row.action,
     metadata: (row.metadata ?? {}) as Record<string, unknown>,
-    createdAt: row.created_at,
-  };
-}
-
-function mapParkQuote(row: any): ParkQuoteRecord {
-  return {
-    id: row.id,
-    eventId: row.event_id,
-    quoteText: row.quote_text,
-    saidBy: row.said_by,
-    submittedByGuestId: row.submitted_by_guest_id,
-    isHidden: Boolean(row.is_hidden),
     createdAt: row.created_at,
   };
 }
@@ -503,9 +480,59 @@ function mapAwardVote(row: any): AwardVoteRecord {
 export class SupabaseRepository implements EventRepository {
   readonly mode = "supabase" as const;
   private cachedEventId: string | null = null;
+  private rpcAvailable: boolean | null = null;
+  private gamesCache: {
+    eventId: string;
+    data: GameRecord[];
+    expiresAt: number;
+  } | null = null;
+  private stagesCache: {
+    eventId: string;
+    data: EventStage[];
+    expiresAt: number;
+  } | null = null;
+  private readonly staticCacheTtlMs = 60_000;
 
   private get db(): SupabaseClient {
     return getSupabaseAdminClient();
+  }
+
+  private getCachedGames(eventId: string): GameRecord[] | null {
+    if (
+      this.gamesCache &&
+      this.gamesCache.eventId === eventId &&
+      Date.now() < this.gamesCache.expiresAt
+    ) {
+      return this.gamesCache.data;
+    }
+    return null;
+  }
+
+  private setCachedGames(eventId: string, data: GameRecord[]): void {
+    this.gamesCache = {
+      eventId,
+      data,
+      expiresAt: Date.now() + this.staticCacheTtlMs,
+    };
+  }
+
+  private getCachedStages(eventId: string): EventStage[] | null {
+    if (
+      this.stagesCache &&
+      this.stagesCache.eventId === eventId &&
+      Date.now() < this.stagesCache.expiresAt
+    ) {
+      return this.stagesCache.data;
+    }
+    return null;
+  }
+
+  private setCachedStages(eventId: string, data: EventStage[]): void {
+    this.stagesCache = {
+      eventId,
+      data,
+      expiresAt: Date.now() + this.staticCacheTtlMs,
+    };
   }
 
   private async getPrimaryEvent(): Promise<EventConfig> {
@@ -586,77 +613,13 @@ export class SupabaseRepository implements EventRepository {
       }));
   }
 
-  private async loadGuestBundle() {
-    const knownEventId = this.cachedEventId;
-    const preEvent = knownEventId ? null : await this.getPrimaryEvent();
-    const eventId = knownEventId ?? preEvent!.id;
-    const [
-      eventRes,
-      stagesRes,
-      guestsRes,
-      annRes,
-      teamsRes,
-      tmRes,
-      roundsRes,
-      pmRes,
-      surpRes,
-      songsRes,
-      quotesRes,
-      gamesRes,
-      sessionsRes,
-      scoresRes,
-      pollsRes,
-      pollOptsRes,
-      pollVotesRes,
-      awardsRes,
-      awardVotesRes,
-    ] = await Promise.all([
-      knownEventId
-        ? this.db.from("events").select("*").eq("id", eventId).single()
-        : Promise.resolve({ data: null, error: null }),
-      this.db.from("event_stages").select("*").eq("event_id", eventId),
-      this.db.from("event_guests").select("*").eq("event_id", eventId),
-      this.db.from("announcements").select("*").eq("event_id", eventId),
-      this.db.from("teams").select("*").eq("event_id", eventId),
-      this.db.from("team_members").select("*").eq("event_id", eventId),
-      this.db.from("pairing_rounds").select("*").eq("event_id", eventId),
-      this.db.from("pairing_members").select("*").eq("event_id", eventId),
-      this.db.from("surprises").select("*").eq("event_id", eventId),
-      this.db.from("song_submissions").select("*").eq("event_id", eventId),
-      this.db.from("park_quotes").select("*").eq("event_id", eventId),
-      this.db.from("games").select("*").eq("event_id", eventId),
-      this.db.from("game_sessions").select("*").eq("event_id", eventId),
-      this.db.from("game_scores").select("*").eq("event_id", eventId),
-      this.db.from("polls").select("*").eq("event_id", eventId),
-      this.db.from("poll_options").select("*").eq("event_id", eventId),
-      this.db.from("votes").select("*").eq("event_id", eventId),
-      this.db.from("awards").select("*").eq("event_id", eventId),
-      this.db.from("award_votes").select("*").eq("event_id", eventId),
-    ]);
-    const event = eventRes.data
-      ? mapEvent(eventRes.data)
-      : preEvent ?? (await this.getPrimaryEvent());
-    this.cachedEventId = event.id;
-
-    const stages = (stagesRes.data ?? []).map(mapStage);
-    const guests = (guestsRes.data ?? []).map(mapGuest);
-    const announcements = (annRes.data ?? []).map(mapAnnouncement);
-    const teamsRaw = (teamsRes.data ?? []).map(mapTeam);
-    const teamMembersRaw = (tmRes.data ?? []).map(mapTeamMember);
-    const roundsRaw = (roundsRes.data ?? []).map(mapPairingRound);
-    const pairingMembersRaw = (pmRes.data ?? []).map(mapPairingMember);
-    const surprises = (surpRes.data ?? []).map(mapSurprise);
-    const songs = (songsRes.data ?? []).map(mapSong);
-    const parkQuotes = (quotesRes.data ?? []).map(mapParkQuote);
-    const games = (gamesRes.data ?? []).map(mapGame);
-    const gameSessions = (sessionsRes.data ?? []).map(mapGameSession);
-    const gameScores = (scoresRes.data ?? []).map(mapGameScore);
-    const polls = (pollsRes.data ?? []).map(mapPoll);
-    const pollOptions = (pollOptsRes.data ?? []).map(mapPollOption);
-    const pollVotes = (pollVotesRes.data ?? []).map(mapPollVote);
-    const awards = (awardsRes.data ?? []).map(mapAward);
-    const awardVotes = (awardVotesRes.data ?? []).map(mapAwardVote);
-
+  private assembleTeamsAndPairings(
+    guests: GuestRecord[],
+    teamsRaw: TeamRecord[],
+    teamMembersRaw: TeamMemberRecord[],
+    roundsRaw: PairingRoundRecord[],
+    pairingMembersRaw: PairingMemberRecord[]
+  ) {
     const guestsById = new Map(guests.map((g) => [g.id, g]));
     const teams: TeamWithMembersDTO[] = [...teamsRaw]
       .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -719,6 +682,189 @@ export class SupabaseRepository implements EventRepository {
         };
       });
 
+    return { teams, pairingRounds };
+  }
+
+  private async loadGuestBundle() {
+    // Fast path: 1 single Postgres RPC instead of ~19 PostgREST HTTP requests
+    if (this.rpcAvailable !== false) {
+      const { data: rpcData, error: rpcError } = await this.db.rpc(
+        "get_guest_bundle",
+        { p_event_id: this.cachedEventId }
+      );
+      if (!rpcError && rpcData && typeof rpcData === "object" && "event" in rpcData) {
+        this.rpcAvailable = true;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const raw = rpcData as Record<string, any>;
+        const event = mapEvent(raw.event);
+        this.cachedEventId = event.id;
+
+        const stages = Array.isArray(raw.stages) ? raw.stages.map(mapStage) : [];
+        const guests = Array.isArray(raw.guests) ? raw.guests.map(mapGuest) : [];
+        const announcements = Array.isArray(raw.announcements)
+          ? raw.announcements.map(mapAnnouncement)
+          : [];
+        const teamsRaw = Array.isArray(raw.teams) ? raw.teams.map(mapTeam) : [];
+        const teamMembersRaw = Array.isArray(raw.team_members)
+          ? raw.team_members.map(mapTeamMember)
+          : [];
+        const roundsRaw = Array.isArray(raw.pairing_rounds)
+          ? raw.pairing_rounds.map(mapPairingRound)
+          : [];
+        const pairingMembersRaw = Array.isArray(raw.pairing_members)
+          ? raw.pairing_members.map(mapPairingMember)
+          : [];
+        const surprises = Array.isArray(raw.surprises)
+          ? raw.surprises.map(mapSurprise)
+          : [];
+        const songs = Array.isArray(raw.songs) ? raw.songs.map(mapSong) : [];
+        const games = Array.isArray(raw.games) ? raw.games.map(mapGame) : [];
+        const gameSessions = Array.isArray(raw.game_sessions)
+          ? raw.game_sessions.map(mapGameSession)
+          : [];
+        const gameScores = Array.isArray(raw.game_scores)
+          ? raw.game_scores.map(mapGameScore)
+          : [];
+        const polls = Array.isArray(raw.polls) ? raw.polls.map(mapPoll) : [];
+        const pollOptions = Array.isArray(raw.poll_options)
+          ? raw.poll_options.map(mapPollOption)
+          : [];
+        const pollVotes = Array.isArray(raw.votes)
+          ? raw.votes.map(mapPollVote)
+          : [];
+        const awards = Array.isArray(raw.awards) ? raw.awards.map(mapAward) : [];
+        const awardVotes = Array.isArray(raw.award_votes)
+          ? raw.award_votes.map(mapAwardVote)
+          : [];
+
+        this.setCachedGames(event.id, games);
+        this.setCachedStages(event.id, stages);
+        const { teams, pairingRounds } = this.assembleTeamsAndPairings(
+          guests,
+          teamsRaw,
+          teamMembersRaw,
+          roundsRaw,
+          pairingMembersRaw
+        );
+
+        return {
+          event,
+          stages,
+          guests,
+          announcements,
+          teams,
+          pairingRounds,
+          surprises,
+          songs,
+          games,
+          gameSessions,
+          gameScores,
+          polls,
+          pollOptions,
+          pollVotes,
+          awards,
+          awardVotes,
+        };
+      }
+      if (
+        rpcError &&
+        (rpcError.code === "42883" ||
+          rpcError.code === "PGRST202" ||
+          rpcError.message?.includes("get_guest_bundle"))
+      ) {
+        this.rpcAvailable = false;
+      }
+    }
+
+    // Fallback when RPC isn't applied in Supabase yet: lean parallel queries + TTL cache
+    const knownEventId = this.cachedEventId;
+    const preEvent = knownEventId ? null : await this.getPrimaryEvent();
+    const eventId = knownEventId ?? preEvent!.id;
+    const cachedStages = this.getCachedStages(eventId);
+    const cachedGames = this.getCachedGames(eventId);
+    const [
+      eventRes,
+      stagesRes,
+      guestsRes,
+      annRes,
+      teamsRes,
+      tmRes,
+      roundsRes,
+      pmRes,
+      surpRes,
+      songsRes,
+      gamesRes,
+      sessionsRes,
+      scoresRes,
+      pollsRes,
+      pollOptsRes,
+      pollVotesRes,
+      awardsRes,
+      awardVotesRes,
+    ] = await Promise.all([
+      knownEventId
+        ? this.db.from("events").select("*").eq("id", eventId).single()
+        : Promise.resolve({ data: null, error: null }),
+      cachedStages
+        ? Promise.resolve({ data: null })
+        : this.db.from("event_stages").select("*").eq("event_id", eventId),
+      this.db.from("event_guests").select("*").eq("event_id", eventId),
+      this.db.from("announcements").select("*").eq("event_id", eventId),
+      this.db.from("teams").select("*").eq("event_id", eventId),
+      this.db.from("team_members").select("*").eq("event_id", eventId),
+      this.db.from("pairing_rounds").select("*").eq("event_id", eventId),
+      this.db.from("pairing_members").select("*").eq("event_id", eventId),
+      this.db.from("surprises").select("*").eq("event_id", eventId),
+      this.db.from("song_submissions").select("*").eq("event_id", eventId),
+      cachedGames
+        ? Promise.resolve({ data: null })
+        : this.db.from("games").select("*").eq("event_id", eventId),
+      this.db
+        .from("game_sessions")
+        .select("*")
+        .eq("event_id", eventId)
+        .eq("status", "active"),
+      this.db.from("game_scores").select("*").eq("event_id", eventId),
+      this.db.from("polls").select("*").eq("event_id", eventId),
+      this.db.from("poll_options").select("*").eq("event_id", eventId),
+      this.db.from("votes").select("*").eq("event_id", eventId),
+      this.db.from("awards").select("*").eq("event_id", eventId),
+      this.db.from("award_votes").select("*").eq("event_id", eventId),
+    ]);
+    const event = eventRes.data
+      ? mapEvent(eventRes.data)
+      : preEvent ?? (await this.getPrimaryEvent());
+    this.cachedEventId = event.id;
+
+    const stages = cachedStages ?? (stagesRes.data ?? []).map(mapStage);
+    if (!cachedStages) this.setCachedStages(event.id, stages);
+    const games = cachedGames ?? (gamesRes.data ?? []).map(mapGame);
+    if (!cachedGames) this.setCachedGames(event.id, games);
+
+    const guests = (guestsRes.data ?? []).map(mapGuest);
+    const announcements = (annRes.data ?? []).map(mapAnnouncement);
+    const teamsRaw = (teamsRes.data ?? []).map(mapTeam);
+    const teamMembersRaw = (tmRes.data ?? []).map(mapTeamMember);
+    const roundsRaw = (roundsRes.data ?? []).map(mapPairingRound);
+    const pairingMembersRaw = (pmRes.data ?? []).map(mapPairingMember);
+    const surprises = (surpRes.data ?? []).map(mapSurprise);
+    const songs = (songsRes.data ?? []).map(mapSong);
+    const gameSessions = (sessionsRes.data ?? []).map(mapGameSession);
+    const gameScores = (scoresRes.data ?? []).map(mapGameScore);
+    const polls = (pollsRes.data ?? []).map(mapPoll);
+    const pollOptions = (pollOptsRes.data ?? []).map(mapPollOption);
+    const pollVotes = (pollVotesRes.data ?? []).map(mapPollVote);
+    const awards = (awardsRes.data ?? []).map(mapAward);
+    const awardVotes = (awardVotesRes.data ?? []).map(mapAwardVote);
+
+    const { teams, pairingRounds } = this.assembleTeamsAndPairings(
+      guests,
+      teamsRaw,
+      teamMembersRaw,
+      roundsRaw,
+      pairingMembersRaw
+    );
+
     return {
       event,
       stages,
@@ -728,7 +874,6 @@ export class SupabaseRepository implements EventRepository {
       pairingRounds,
       surprises,
       songs,
-      parkQuotes,
       games,
       gameSessions,
       gameScores,
@@ -755,8 +900,6 @@ export class SupabaseRepository implements EventRepository {
       npRes,
       surpRes,
       songsRes,
-      votesRes,
-      quotesRes,
       gamesRes,
       sessionsRes,
       scoresRes,
@@ -784,8 +927,6 @@ export class SupabaseRepository implements EventRepository {
       this.db.from("nickname_pool").select("*").eq("event_id", event.id),
       this.db.from("surprises").select("*").eq("event_id", event.id),
       this.db.from("song_submissions").select("*").eq("event_id", event.id),
-      this.db.from("song_votes").select("*").eq("event_id", event.id),
-      this.db.from("park_quotes").select("*").eq("event_id", event.id),
       this.db.from("games").select("*").eq("event_id", event.id),
       this.db.from("game_sessions").select("*").eq("event_id", event.id),
       this.db.from("game_scores").select("*").eq("event_id", event.id),
@@ -964,8 +1105,6 @@ export class SupabaseRepository implements EventRepository {
     }
     const surprises = (surpRes.data ?? []).map(mapSurprise);
     const songs = (songsRes.data ?? []).map(mapSong);
-    const songVotes = (votesRes.data ?? []).map(mapSongVote);
-    const parkQuotes = (quotesRes.data ?? []).map(mapParkQuote);
     const gameSessions = (sessionsRes.data ?? []).map(mapGameSession);
     const gameScores = (scoresRes.data ?? []).map(mapGameScore);
     const polls = (pollsRes.data ?? []).map(mapPoll);
@@ -1051,8 +1190,6 @@ export class SupabaseRepository implements EventRepository {
       nicknamePool,
       surprises,
       songs,
-      songVotes,
-      parkQuotes,
       games,
       gameSessions,
       gameScores,
@@ -1225,7 +1362,6 @@ export class SupabaseRepository implements EventRepository {
       pairingRounds: bundle.pairingRounds,
       surprises: bundle.surprises,
       songs: bundle.songs,
-      parkQuotes: bundle.parkQuotes,
       games: bundle.games,
       gameSessions: bundle.gameSessions,
       gameScores: bundle.gameScores,
@@ -1235,6 +1371,79 @@ export class SupabaseRepository implements EventRepository {
       awards: bundle.awards,
       awardVotes: bundle.awardVotes,
     });
+  }
+
+  async getGuestDashboardForSession(params: {
+    guestId: string;
+    sessionVersion: number;
+    ifNoneMatchSyncVersion?: number;
+    isBackgroundPoll?: boolean;
+  }): Promise<
+    | { status: "ok"; dashboard: GuestDashboardDTO; syncVersion: number }
+    | { status: "not_modified"; syncVersion: number }
+    | { status: "unauthorized" }
+  > {
+    if (
+      params.isBackgroundPoll &&
+      params.ifNoneMatchSyncVersion !== undefined &&
+      this.cachedEventId
+    ) {
+      const [eventRes, guestRes] = await Promise.all([
+        this.db
+          .from("events")
+          .select("sync_version")
+          .eq("id", this.cachedEventId)
+          .maybeSingle(),
+        this.db
+          .from("event_guests")
+          .select("session_version")
+          .eq("id", params.guestId)
+          .maybeSingle(),
+      ]);
+      if (
+        !guestRes.data ||
+        Number(guestRes.data.session_version ?? 1) !== params.sessionVersion
+      ) {
+        return { status: "unauthorized" };
+      }
+      if (eventRes.data) {
+        const currentVersion = Number(eventRes.data.sync_version ?? 1);
+        if (currentVersion === params.ifNoneMatchSyncVersion) {
+          return { status: "not_modified", syncVersion: currentVersion };
+        }
+      }
+    }
+
+    const bundle = await this.loadGuestBundle();
+    const guest = bundle.guests.find((g) => g.id === params.guestId);
+    if (!guest || guest.sessionVersion !== params.sessionVersion) {
+      return { status: "unauthorized" };
+    }
+    const dashboard = sanitizeGuestDashboard({
+      mode: "supabase",
+      event: bundle.event,
+      stages: bundle.stages,
+      currentGuest: guest,
+      allGuests: bundle.guests,
+      announcements: bundle.announcements,
+      teams: bundle.teams,
+      pairingRounds: bundle.pairingRounds,
+      surprises: bundle.surprises,
+      songs: bundle.songs,
+      games: bundle.games,
+      gameSessions: bundle.gameSessions,
+      gameScores: bundle.gameScores,
+      polls: bundle.polls,
+      pollOptions: bundle.pollOptions,
+      pollVotes: bundle.pollVotes,
+      awards: bundle.awards,
+      awardVotes: bundle.awardVotes,
+    });
+    return {
+      status: "ok",
+      dashboard,
+      syncVersion: bundle.event.syncVersion ?? 1,
+    };
   }
 
   async updateGuestRsvp(
@@ -1324,7 +1533,7 @@ export class SupabaseRepository implements EventRepository {
 
       const checkedInAt = new Date().toISOString();
       const nextRsvp =
-        guest.rsvpStatus === "pending" || guest.rsvpStatus === "maybe"
+        guest.rsvpStatus === "pending"
           ? "going"
           : guest.rsvpStatus;
 
@@ -1536,7 +1745,6 @@ export class SupabaseRepository implements EventRepository {
       songs: buildSongAdminDTOs(bundle.songs, guestsById).sort(
         (a, b) => b.createdAt.localeCompare(a.createdAt)
       ),
-      parkQuotes: buildParkQuoteAdminDTOs(bundle.parkQuotes, guestsById),
       games: bundle.games,
       gameSessions: [...bundle.gameSessions].sort((a, b) =>
         (b.startedAt ?? "").localeCompare(a.startedAt ?? "")
@@ -1681,6 +1889,8 @@ export class SupabaseRepository implements EventRepository {
           .update(stageUpdates)
           .eq("event_id", event.id)
           .eq("stage_key", patch.stageUpdate.stageKey);
+        this.stagesCache = null;
+        await this.bumpSyncVersion(event.id);
       }
     }
 
@@ -1764,7 +1974,6 @@ export class SupabaseRepository implements EventRepository {
         invite_code: inviteCode,
         pin_hash: hashPin(oneTimePin),
         rsvp_status: input.rsvpStatus ?? "pending",
-        dietary_note: (input.dietaryNote ?? "").trim(),
         contribution_status:
           input.contributionStatus ??
           ((input.contributionAmount ?? 0) > 0 ? "paid" : "unpaid"),
@@ -1802,8 +2011,6 @@ export class SupabaseRepository implements EventRepository {
       updates.normalized_name = normalizeGuestName(input.displayName);
     }
     if (input.rsvpStatus !== undefined) updates.rsvp_status = input.rsvpStatus;
-    if (input.dietaryNote !== undefined)
-      updates.dietary_note = input.dietaryNote.trim();
     if (input.contributionStatus !== undefined)
       updates.contribution_status = input.contributionStatus;
     if (input.contributionAmount !== undefined)
@@ -1895,8 +2102,7 @@ export class SupabaseRepository implements EventRepository {
     if (!source || !target) throw new Error("Guest not found.");
 
     const rsvpRank: Record<RsvpStatus, number> = {
-      going: 4,
-      maybe: 3,
+      going: 3,
       pending: 2,
       not_going: 1,
     };
@@ -1921,25 +2127,6 @@ export class SupabaseRepository implements EventRepository {
       .from("song_submissions")
       .update({ guest_id: targetGuestId })
       .eq("guest_id", sourceGuestId);
-
-    await this.db
-      .from("park_quotes")
-      .update({ submitted_by_guest_id: targetGuestId })
-      .eq("submitted_by_guest_id", sourceGuestId);
-
-    const [{ data: srcVotes }, { data: tgtVotes }] = await Promise.all([
-      this.db.from("song_votes").select("*").eq("guest_id", sourceGuestId),
-      this.db.from("song_votes").select("*").eq("guest_id", targetGuestId),
-    ]);
-    const tgtSongIds = new Set((tgtVotes ?? []).map((v) => v.song_id));
-    for (const v of srcVotes ?? []) {
-      if (!tgtSongIds.has(v.song_id)) {
-        await this.db
-          .from("song_votes")
-          .update({ guest_id: targetGuestId })
-          .eq("id", v.id);
-      }
-    }
 
     const { data: tgtTeam } = await this.db
       .from("team_members")
@@ -2009,7 +2196,6 @@ export class SupabaseRepository implements EventRepository {
       .from("event_guests")
       .update({
         rsvp_status: nextRsvp,
-        dietary_note: target.dietaryNote || source.dietaryNote,
         fun_fact: target.funFact || source.funFact,
         checked_in_at: checkedInAt,
         nickname: target.nickname || source.nickname,
@@ -2548,69 +2734,6 @@ export class SupabaseRepository implements EventRepository {
     return { playlistUrl: event.spotifyPlaylistUrl, trackIds };
   }
 
-  async createParkQuote(
-    guestId: string,
-    quoteText: string,
-    saidBy: string
-  ): Promise<{ ok: true; id: string } | { ok: false; error: string; status: number }> {
-    const event = await this.getPrimaryEvent();
-    const guest = await this.getGuestById(guestId);
-    if (!guest) return { ok: false, error: "Guest not found.", status: 404 };
-    const { data, error } = await this.db
-      .from("park_quotes")
-      .insert({
-        event_id: event.id,
-        quote_text: quoteText.trim().slice(0, 220),
-        said_by: saidBy.trim().slice(0, 60),
-        submitted_by_guest_id: guestId,
-        is_hidden: false,
-      })
-      .select("id")
-      .single();
-    if (error || !data) {
-      return { ok: false, error: "Failed to post quote.", status: 400 };
-    }
-    await this.bumpSyncVersion(event.id);
-    void this.logActivity(event.id, "guest", guest.displayName, "quote_posted", {
-      saidBy: saidBy.trim(),
-    }).catch(() => {});
-    return { ok: true, id: data.id };
-  }
-
-  async moderateParkQuote(
-    adminName: string,
-    quoteId: string,
-    isHidden: boolean
-  ): Promise<void> {
-    const { data } = await this.db
-      .from("park_quotes")
-      .select("event_id")
-      .eq("id", quoteId)
-      .single();
-    if (!data) throw new Error("Quote not found");
-    await this.db
-      .from("park_quotes")
-      .update({ is_hidden: isHidden })
-      .eq("id", quoteId);
-    await this.bumpSyncVersion(data.event_id);
-    await this.logActivity(
-      data.event_id,
-      "admin",
-      adminName,
-      isHidden ? "quote_hidden" : "quote_unhidden",
-      { quoteId }
-    );
-  }
-
-  async deleteParkQuote(adminName: string, quoteId: string): Promise<void> {
-    const event = await this.getPrimaryEvent();
-    await this.db.from("park_quotes").delete().eq("id", quoteId);
-    await this.bumpSyncVersion(event.id);
-    await this.logActivity(event.id, "admin", adminName, "quote_deleted", {
-      quoteId,
-    });
-  }
-
   private async casUpdateRoundState(
     sessionId: string,
     prevState: GameRoundState,
@@ -2639,13 +2762,23 @@ export class SupabaseRepository implements EventRepository {
 
   async submitGameResponse(
     guestId: string,
-    choice: string
+    choice: string,
+    expectedSessionVersion?: number
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
     const eventId = await this.getEventIdFast();
-    const [eventRes, guestsRes, gamesRes] = await Promise.all([
+    const cachedGames = this.getCachedGames(eventId);
+    const [eventRes, guestsRes, gamesRes, initialSessionRes] = await Promise.all([
       this.db.from("events").select("*").eq("id", eventId).single(),
       this.db.from("event_guests").select("*").eq("event_id", eventId),
-      this.db.from("games").select("*").eq("event_id", eventId),
+      cachedGames
+        ? Promise.resolve({ data: null })
+        : this.db.from("games").select("*").eq("event_id", eventId),
+      this.db
+        .from("game_sessions")
+        .select("*")
+        .eq("event_id", eventId)
+        .eq("status", "active")
+        .maybeSingle(),
     ]);
     if (!eventRes.data) {
       return { ok: false, error: "Event not found.", status: 404 };
@@ -2656,28 +2789,63 @@ export class SupabaseRepository implements EventRepository {
     if (!guest) {
       return { ok: false, error: "Guest record not found.", status: 404 };
     }
-    const games = (gamesRes.data ?? []).map(mapGame);
+    if (
+      expectedSessionVersion !== undefined &&
+      guest.sessionVersion !== expectedSessionVersion
+    ) {
+      return {
+        ok: false,
+        error: "Session expired. Please sign in again.",
+        status: 401,
+      };
+    }
+    const games = cachedGames ?? (gamesRes.data ?? []).map(mapGame);
+    if (!cachedGames) this.setCachedGames(eventId, games);
     const trimmedChoice = choice.trim();
+
+    if (!initialSessionRes.data) {
+      return { ok: false, error: "No active game round right now.", status: 404 };
+    }
+    const initialSession = mapGameSession(initialSessionRes.data);
+    const initialGame = games.find((g) => g.id === initialSession.gameId);
+    if (!initialGame) {
+      return { ok: false, error: "Game not found.", status: 404 };
+    }
+    const preloadedTeams =
+      initialGame.slug === "charades" || initialGame.slug === "lagos_trivia"
+        ? await this.loadTeamsForEvent(eventId, guests)
+        : [];
 
     const MAX_CAS_RETRIES = 4;
     for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
-      const { data: sessionRow } = await this.db
-        .from("game_sessions")
-        .select("*")
-        .eq("event_id", eventId)
-        .eq("status", "active")
-        .maybeSingle();
-      if (!sessionRow) {
-        return { ok: false, error: "No active game round right now.", status: 404 };
-      }
-      const session = mapGameSession(sessionRow);
-      const game = games.find((g) => g.id === session.gameId);
-      if (!game) {
-        return { ok: false, error: "Game not found.", status: 404 };
+      let session = initialSession;
+      let game = initialGame;
+      if (attempt > 0) {
+        const { data: sessionRow } = await this.db
+          .from("game_sessions")
+          .select("*")
+          .eq("event_id", eventId)
+          .eq("status", "active")
+          .maybeSingle();
+        if (!sessionRow) {
+          return {
+            ok: false,
+            error: "No active game round right now.",
+            status: 404,
+          };
+        }
+        session = mapGameSession(sessionRow);
+        const foundGame = games.find((g) => g.id === session.gameId);
+        if (!foundGame) {
+          return { ok: false, error: "Game not found.", status: 404 };
+        }
+        game = foundGame;
       }
       const teams =
         game.slug === "charades" || game.slug === "lagos_trivia"
-          ? await this.loadTeamsForEvent(eventId, guests)
+          ? preloadedTeams.length > 0
+            ? preloadedTeams
+            : await this.loadTeamsForEvent(eventId, guests)
           : [];
       const bundle = { event, guests, teams };
 
@@ -2708,10 +2876,12 @@ export class SupabaseRepository implements EventRepository {
           nextState
         );
         if (!won) return "retry";
-        await insertAwards(awards);
-        await this.bumpSyncVersion(eventId);
+        await Promise.all([
+          insertAwards(awards),
+          this.bumpSyncVersion(eventId),
+        ]);
         if (logAutoReveal) {
-          await this.logActivity(
+          void this.logActivity(
             eventId,
             "system",
             "Auto-Pilot",
@@ -2720,7 +2890,7 @@ export class SupabaseRepository implements EventRepository {
               game: game.name,
               roundNumber: nextState.roundNumber ?? 1,
             }
-          );
+          ).catch(() => {});
         }
         return { ok: true };
       };
@@ -3096,12 +3266,14 @@ export class SupabaseRepository implements EventRepository {
       roundNumber: number;
       phase: "voting" | "revealed" | "last_shot" | "mafia" | "charades" | "trivia";
       manual?: boolean;
-    }
+    },
+    expectedSessionVersion?: number
   ): Promise<
     | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
     | { ok: false; error: string; status: number }
   > {
     const eventId = await this.getEventIdFast();
+    const cachedGames = this.getCachedGames(eventId);
     const [eventRes, sessionRes, guestsRes, gamesRes] = await Promise.all([
       this.db.from("events").select("*").eq("id", eventId).single(),
       this.db
@@ -3111,7 +3283,9 @@ export class SupabaseRepository implements EventRepository {
         .eq("status", "active")
         .maybeSingle(),
       this.db.from("event_guests").select("*").eq("event_id", eventId),
-      this.db.from("games").select("*").eq("event_id", eventId),
+      cachedGames
+        ? Promise.resolve({ data: null })
+        : this.db.from("games").select("*").eq("event_id", eventId),
     ]);
     if (!eventRes.data) {
       return { ok: false, error: "Event not found.", status: 404 };
@@ -3122,6 +3296,16 @@ export class SupabaseRepository implements EventRepository {
     if (!guest) {
       return { ok: false, error: "Guest record not found.", status: 404 };
     }
+    if (
+      expectedSessionVersion !== undefined &&
+      guest.sessionVersion !== expectedSessionVersion
+    ) {
+      return {
+        ok: false,
+        error: "Session expired. Please sign in again.",
+        status: 401,
+      };
+    }
     if (!sessionRes.data) {
       return { ok: false, error: "No active game round right now.", status: 404 };
     }
@@ -3130,7 +3314,9 @@ export class SupabaseRepository implements EventRepository {
     if (session.id !== input.sessionId || currentRoundNumber !== input.roundNumber) {
       return { ok: true, noop: true };
     }
-    const game = (gamesRes.data ?? []).map(mapGame).find((g) => g.id === session.gameId);
+    const gamesList = cachedGames ?? (gamesRes.data ?? []).map(mapGame);
+    if (!cachedGames) this.setCachedGames(eventId, gamesList);
+    const game = gamesList.find((g) => g.id === session.gameId);
     if (!game) {
       return { ok: false, error: "Game not found.", status: 404 };
     }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireGuest } from "@/lib/auth/guards";
+import { getGuestSession } from "@/lib/auth/session";
 import { getRepository } from "@/lib/data";
 
 const schema = z.object({
@@ -8,8 +8,13 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
-  const auth = await requireGuest();
-  if (!auth.ok) return auth.response;
+  const session = await getGuestSession();
+  if (!session) {
+    return NextResponse.json(
+      { error: "Guest authentication required." },
+      { status: 401 }
+    );
+  }
 
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
@@ -21,7 +26,11 @@ export async function POST(req: Request) {
   }
 
   const repo = getRepository();
-  const res = await repo.submitGameResponse(auth.guest.id, parsed.data.choice);
+  const res = await repo.submitGameResponse(
+    session.guestId,
+    parsed.data.choice,
+    session.sessionVersion
+  );
   if (!res.ok) {
     return NextResponse.json({ error: res.error }, { status: res.status });
   }

@@ -5,8 +5,7 @@ import { getRepository } from "@/lib/data";
 
 const createGuestSchema = z.object({
   displayName: z.string().trim().min(1).max(60),
-  rsvpStatus: z.enum(["pending", "going", "maybe", "not_going"]).optional(),
-  dietaryNote: z.string().max(200).optional(),
+  rsvpStatus: z.enum(["pending", "going", "not_going"]).optional(),
   contributionStatus: z.enum(["unpaid", "partial", "paid"]).optional(),
   contributionAmount: z.number().int().min(0).max(1000000).optional(),
   contributionNote: z.string().max(200).optional(),

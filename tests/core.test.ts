@@ -169,7 +169,6 @@ test("Guest DTO sanitization strips secrets, unrevealed teams, and pre-checkin m
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: seed.songVotes,
   });
 
   const serialized = JSON.stringify(dtoBefore);
@@ -189,16 +188,6 @@ test("Secret Ammo (funFact) never leaks to other guests and hidden quotes are st
   const other = seed.guests[1];
   other.funFact = "ONLY_ORGANISERS_SHOULD_SEE_THIS_FACT";
 
-  seed.parkQuotes.push({
-    id: "pq-hidden",
-    eventId: seed.event.id,
-    quoteText: "HIDDEN_MOD_QUOTE",
-    saidBy: "David",
-    submittedByGuestId: other.id,
-    isHidden: true,
-    createdAt: new Date().toISOString(),
-  });
-
   const dto = sanitizeGuestDashboard({
     mode: "demo",
     event: seed.event,
@@ -210,13 +199,10 @@ test("Secret Ammo (funFact) never leaks to other guests and hidden quotes are st
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: seed.songVotes,
-    parkQuotes: seed.parkQuotes,
   });
 
   const serialized = JSON.stringify(dto);
   assert.equal(serialized.includes("ONLY_ORGANISERS_SHOULD_SEE_THIS_FACT"), false);
-  assert.equal(serialized.includes("HIDDEN_MOD_QUOTE"), false);
   assert.equal(dto.self.funFact, viewer.funFact);
 
   const adminView = toGuestAdminDTO(other, seed.guests);
@@ -256,7 +242,6 @@ test("Pass 2 DTO sanitization strips unrevealed Who Said It authors, Mafia roles
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: seed.songVotes,
     games: seed.games,
     gameSessions: [
       {
@@ -327,11 +312,43 @@ test("Pass 2 DTO sanitization strips unrevealed Who Said It authors, Mafia roles
   assert.equal(dto1.leaderboard.individuals.length, 0);
   assert.equal(dto1.awards[0].winnerName, null);
 
-  // Trivia answer keys must never appear in guest gamesLibrary
+  // Lineup gamesLibrary strips prompts for lean sync payloads; activeGame carries sanitized prompts
   const trivia = dto1.gamesLibrary.find((g) => g.slug === "lagos_trivia")!;
-  assert.ok(trivia.prompts.length >= 25);
+  assert.equal(trivia.prompts.length, 0);
+  const triviaActiveDto = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: viewer,
+    allGuests: seed.guests,
+    announcements: seed.announcements,
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: seed.songs,
+    games: seed.games,
+    gameSessions: [
+      {
+        id: "gs-trivia-priv",
+        eventId: seed.event.id,
+        gameId: trivia.id,
+        status: "active",
+        winnerSummary: "",
+        roundState: {
+          promptIndex: 0,
+          isRevealed: false,
+          responses: {},
+        },
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+      },
+    ],
+  });
+  assert.ok((triviaActiveDto.activeGame?.game.prompts.length ?? 0) >= 25);
   assert.equal(
-    trivia.prompts.some((p) => "answer" in p || "authorName" in p),
+    triviaActiveDto.activeGame!.game.prompts.some(
+      (p) => "answer" in p || "authorName" in p
+    ),
     false
   );
 
@@ -347,7 +364,6 @@ test("Pass 2 DTO sanitization strips unrevealed Who Said It authors, Mafia roles
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: seed.songVotes,
     games: seed.games,
     gameSessions: [
       {
@@ -462,7 +478,6 @@ test("Secret 3-song cap & anonymous playlist DTOs hide submitters from other gue
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: [],
   });
 
   const approvedSerialized = JSON.stringify(dto.playlist.approvedSongs);
@@ -493,7 +508,6 @@ test("Who Dropped This Track DTO never leaks submitter ID or name before Admin r
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: [],
     games: seed.games,
     gameSessions: [
       {
@@ -536,7 +550,6 @@ test("Who Dropped This Track DTO never leaks submitter ID or name before Admin r
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: [],
     games: seed.games,
     gameSessions: [
       {
@@ -591,7 +604,6 @@ test("Impostor (Undercover) mode deals 1–2 impostors and never leaks the secre
     pairingRounds: [],
     surprises: [],
     songs: seed.songs,
-    songVotes: [],
     games: seed.games,
   };
 

@@ -20,9 +20,6 @@ import type {
   InvitePreviewDTO,
   LeaderboardDTO,
   PairingRoundDTO,
-  ParkQuoteAdminDTO,
-  ParkQuotePublicDTO,
-  ParkQuoteRecord,
   PollAdminDTO,
   PollOptionRecord,
   PollPublicDTO,
@@ -106,7 +103,6 @@ export function toGuestAdminDTO(
     normalizedName: guest.normalizedName || normalizeGuestName(guest.displayName),
     inviteCode: guest.inviteCode,
     rsvpStatus: guest.rsvpStatus,
-    dietaryNote: guest.dietaryNote,
     funFact: guest.funFact,
     contributionStatus: guest.contributionStatus,
     contributionAmount: guest.contributionAmount,
@@ -122,38 +118,6 @@ export function toGuestAdminDTO(
     createdAt: guest.createdAt,
     isPotentialDuplicate: duplicateCount > 0,
   };
-}
-
-export function buildParkQuoteAdminDTOs(
-  quotes: ParkQuoteRecord[],
-  guestsById: Map<string, GuestRecord>
-): ParkQuoteAdminDTO[] {
-  return [...quotes]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((q) => ({
-      id: q.id,
-      quoteText: q.quoteText,
-      saidBy: q.saidBy,
-      submittedByName: guestsById.get(q.submittedByGuestId)?.displayName ?? "Guest",
-      isHidden: q.isHidden,
-      createdAt: q.createdAt,
-    }));
-}
-
-export function buildParkQuotePublicDTOs(
-  quotes: ParkQuoteRecord[],
-  guestsById: Map<string, GuestRecord>
-): ParkQuotePublicDTO[] {
-  return [...quotes]
-    .filter((q) => !q.isHidden)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((q) => ({
-      id: q.id,
-      quoteText: q.quoteText,
-      saidBy: q.saidBy,
-      submittedByName: guestsById.get(q.submittedByGuestId)?.displayName ?? "Guest",
-      createdAt: q.createdAt,
-    }));
 }
 
 export function toSurprisePublicDTO(
@@ -443,11 +407,12 @@ export function buildAwardPublicDTOs(
 
 function toGamePublicDTO(
   game: GameRecord,
-  includeSpicyPrompts: boolean
+  includeSpicyPrompts: boolean,
+  includePrompts = true
 ): GamePublicDTO {
   const filteredPrompts =
-    game.slug === "impostor"
-      ? [] // Never expose Impostor word bank in guest DTO
+    !includePrompts || game.slug === "impostor"
+      ? [] // Never expose Impostor word bank or full prompt bank in lineup DTO
       : game.prompts
           .filter((p) => includeSpicyPrompts || p.tag !== "spicy")
           .map((p) => ({
@@ -1214,8 +1179,6 @@ export function sanitizeGuestDashboard(params: {
   pairingRounds: PairingRoundDTO[];
   surprises: SurpriseRecord[];
   songs: SongSubmissionRecord[];
-  songVotes?: unknown[];
-  parkQuotes?: ParkQuoteRecord[];
   games?: GameRecord[];
   gameSessions?: GameSessionRecord[];
   gameScores?: GameScoreRecord[];
@@ -1236,7 +1199,6 @@ export function sanitizeGuestDashboard(params: {
     pairingRounds,
     surprises,
     songs,
-    parkQuotes = [],
     games = [],
     gameSessions = [],
     gameScores = [],
@@ -1348,6 +1310,7 @@ export function sanitizeGuestDashboard(params: {
       contributionAccountNumber: event.contributionAccountNumber,
       contributionAccountName: event.contributionAccountName,
       contributionAmountNote: event.contributionAmountNote,
+      syncVersion: event.syncVersion ?? 1,
     },
     stages: sortedStages,
     activeStage,
@@ -1370,9 +1333,8 @@ export function sanitizeGuestDashboard(params: {
     revealedTeams,
     teamRevealKey,
     revealedPairingRound,
-    parkQuotes: buildParkQuotePublicDTOs(parkQuotes, guestsById),
     gamesLibrary: games.map((g) =>
-      toGamePublicDTO(g, event.includeSpicyPrompts)
+      toGamePublicDTO(g, event.includeSpicyPrompts, false)
     ),
     activeGame: sanitizeActiveGameDTO({
       session: activeSession,

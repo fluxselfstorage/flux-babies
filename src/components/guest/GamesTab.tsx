@@ -14,7 +14,6 @@ import {
   ShieldAlert,
   Shuffle,
   Skull,
-  Sparkles,
   Trophy,
   Zap,
 } from "lucide-react";
@@ -165,7 +164,7 @@ function CruiseDeckCard({
         >
           <div className="flex items-center justify-between text-xs text-emerald-300 font-medium">
             <span className="inline-flex items-center gap-1">
-              <Sparkles className="h-3.5 w-3.5" />
+              <Zap className="h-3.5 w-3.5" />
               Circle Card {displayPos} / {safeLen}
             </span>
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] capitalize text-white/80">

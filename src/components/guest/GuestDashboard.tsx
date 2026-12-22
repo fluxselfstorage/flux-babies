@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -36,13 +37,46 @@ import { ScreenDownOverlay } from "@/components/guest/ScreenDownOverlay";
 import { SecretMissionCard } from "@/components/guest/SecretMissionCard";
 import { TeamRevealCard } from "@/components/guest/TeamRevealCard";
 import { SurpriseDropCard } from "@/components/guest/SurpriseDropCard";
-import { PlaylistTab } from "@/components/guest/PlaylistTab";
-import { PeopleTab } from "@/components/guest/PeopleTab";
-import { GamesTab } from "@/components/guest/GamesTab";
 import { LivePollCard } from "@/components/guest/LivePollCard";
-import { LeaderboardAwardsSection } from "@/components/guest/LeaderboardAwardsSection";
 import { MiniConfettiBurst } from "@/components/guest/MiniConfettiBurst";
-import { TimeCapsuleRecap } from "@/components/guest/TimeCapsuleRecap";
+
+function TabSkeleton() {
+  return (
+    <div className="rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-3 animate-pulse">
+      <div className="h-4 w-28 rounded bg-[#E5E7EB]" />
+      <div className="h-3 w-full rounded bg-[#F3F4F6]" />
+      <div className="h-3 w-4/5 rounded bg-[#F3F4F6]" />
+    </div>
+  );
+}
+
+const PlaylistTab = dynamic(
+  () =>
+    import("@/components/guest/PlaylistTab").then((mod) => mod.PlaylistTab),
+  { ssr: false, loading: TabSkeleton }
+);
+const PeopleTab = dynamic(
+  () => import("@/components/guest/PeopleTab").then((mod) => mod.PeopleTab),
+  { ssr: false, loading: TabSkeleton }
+);
+const GamesTab = dynamic(
+  () => import("@/components/guest/GamesTab").then((mod) => mod.GamesTab),
+  { ssr: false, loading: TabSkeleton }
+);
+const LeaderboardAwardsSection = dynamic(
+  () =>
+    import("@/components/guest/LeaderboardAwardsSection").then(
+      (mod) => mod.LeaderboardAwardsSection
+    ),
+  { ssr: false, loading: TabSkeleton }
+);
+const TimeCapsuleRecap = dynamic(
+  () =>
+    import("@/components/guest/TimeCapsuleRecap").then(
+      (mod) => mod.TimeCapsuleRecap
+    ),
+  { ssr: false, loading: TabSkeleton }
+);
 
 type NavTab = "home" | "games" | "people" | "playlist" | "more";
 type HomeModal = null | "rsvp" | "mission" | "pay";
@@ -70,7 +104,6 @@ function getInitials(fullName: string): string {
 
 function formatRsvpLabel(status: RsvpStatus): string {
   if (status === "going") return "Going";
-  if (status === "maybe") return "Maybe";
   if (status === "not_going") return "Out";
   return "Pending";
 }
@@ -887,13 +920,12 @@ export function GuestDashboard({
                   </div>
                 </div>
 
-                {/* Recap (shown once awards/closing begins or points/quotes exist) */}
+                {/* Recap (shown once awards/closing begins or points exist) */}
                 {(data.event.activeStageKey === "awards" ||
                   data.event.activeStageKey === "closing" ||
                   (data.event.activeStageKey !== "before_arrival" &&
                     (data.leaderboard.teams.some((t) => t.points > 0) ||
-                      data.leaderboard.individuals.some((p) => p.points > 0) ||
-                      data.parkQuotes.length > 0))) && (
+                      data.leaderboard.individuals.some((p) => p.points > 0)))) && (
                   <TimeCapsuleRecap data={data} />
                 )}
 

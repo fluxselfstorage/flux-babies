@@ -3,7 +3,6 @@
 import { motion } from "framer-motion";
 import { Shuffle, CheckCircle2 } from "lucide-react";
 import type { GuestDashboardDTO } from "@/lib/types";
-import { ParkQuoteWall } from "@/components/guest/ParkQuoteWall";
 
 export function PeopleTab({
   data,
@@ -160,8 +159,6 @@ export function PeopleTab({
                       ? "Going"
                       : person.rsvpStatus === "not_going"
                       ? "Out"
-                      : person.rsvpStatus === "maybe"
-                      ? "Maybe"
                       : "Pending"}
                   </span>
                 )}
@@ -170,13 +167,6 @@ export function PeopleTab({
           })}
         </div>
       </div>
-
-      {/* Out-of-Context Park Quote Wall */}
-      <ParkQuoteWall
-        quotes={data.parkQuotes}
-        attendees={data.attendees}
-        onRefresh={onRefresh}
-      />
     </div>
   );
 }

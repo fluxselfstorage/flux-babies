@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Camera, Check, ExternalLink, MessageSquareQuote, Music, Share2, Trophy } from "lucide-react";
+import { Camera, Check, ExternalLink, Music, Share2, Trophy } from "lucide-react";
 import type { GuestDashboardDTO } from "@/lib/types";
 
 export function TimeCapsuleRecap({ data }: { data: GuestDashboardDTO }) {
@@ -22,7 +22,6 @@ export function TimeCapsuleRecap({ data }: { data: GuestDashboardDTO }) {
   const revealedAwards = data.awards.filter(
     (a) => a.isRevealed && a.winnerName
   );
-  const topQuotes = data.parkQuotes.slice(0, 3);
   const topSongs = data.playlist.approvedSongs.slice(0, 5);
 
   async function handleShare() {
@@ -34,7 +33,6 @@ export function TimeCapsuleRecap({ data }: { data: GuestDashboardDTO }) {
       mySoloPoints > 0 ? `Solo Points: ${mySoloPoints} pts` : "",
       winningTeam ? `Winning Team: ${winningTeam.name}` : "",
       `Playlist: ${data.playlist.approvedSongs.length} secret drops`,
-      topQuotes[0] ? `Quote of the Day: "${topQuotes[0].quoteText}" — ${topQuotes[0].saidBy}` : "",
     ].filter(Boolean);
     const text = lines.join("\n");
 
@@ -136,25 +134,6 @@ export function TimeCapsuleRecap({ data }: { data: GuestDashboardDTO }) {
                   <span className="font-semibold text-[#0E2A1F] shrink-0">
                     {a.winnerName}
                   </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {topQuotes.length > 0 && (
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#6B7280] flex items-center gap-1.5">
-              <MessageSquareQuote className="h-3.5 w-3.5 text-[#0E2A1F]" />
-              Best Park Quotes
-            </p>
-            <div className="rounded-xl bg-[#F4F5F6] divide-y divide-[#E5E7EB]">
-              {topQuotes.map((q) => (
-                <div key={q.id} className="px-3.5 py-2.5 space-y-0.5 text-xs">
-                  <p className="font-medium text-[#111827] leading-snug">
-                    “{q.quoteText}”
-                  </p>
-                  <p className="text-[11px] text-[#6B7280]">— {q.saidBy}</p>
                 </div>
               ))}
             </div>

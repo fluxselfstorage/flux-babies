@@ -8,7 +8,7 @@ export type StageKey =
   | "awards"
   | "closing";
 
-export type RsvpStatus = "pending" | "going" | "maybe" | "not_going";
+export type RsvpStatus = "pending" | "going" | "not_going";
 export type ContributionStatus = "unpaid" | "partial" | "paid";
 export type SongCategory =
   | "arrival"
@@ -62,6 +62,7 @@ export interface EventConfig {
   contributionAccountNumber: string;
   contributionAccountName: string;
   contributionAmountNote: string;
+  syncVersion?: number;
   createdAt: string;
 }
 
@@ -85,7 +86,6 @@ export interface GuestRecord {
   inviteCode: string;
   pinHash: string;
   rsvpStatus: RsvpStatus;
-  dietaryNote: string;
   funFact: string;
   contributionStatus: ContributionStatus;
   contributionAmount: number;
@@ -132,7 +132,6 @@ export interface GuestAdminDTO {
   normalizedName: string;
   inviteCode: string;
   rsvpStatus: RsvpStatus;
-  dietaryNote: string;
   funFact: string;
   contributionStatus: ContributionStatus;
   contributionAmount: number;
@@ -287,14 +286,6 @@ export interface SongSubmissionRecord {
   createdAt: string;
 }
 
-export interface SongVoteRecord {
-  id: string;
-  eventId: string;
-  songId: string;
-  guestId: string;
-  createdAt: string;
-}
-
 /** Guest-facing track DTO — strictly anonymous (never exposes submitter ID or name). */
 export interface SongPublicDTO {
   id: string;
@@ -332,28 +323,6 @@ export interface ActivityLogRecord {
   action: string;
   metadata: Record<string, unknown>;
   createdAt: string;
-}
-
-export interface ParkQuoteRecord {
-  id: string;
-  eventId: string;
-  quoteText: string;
-  saidBy: string;
-  submittedByGuestId: string;
-  isHidden: boolean;
-  createdAt: string;
-}
-
-export interface ParkQuotePublicDTO {
-  id: string;
-  quoteText: string;
-  saidBy: string;
-  submittedByName: string;
-  createdAt: string;
-}
-
-export interface ParkQuoteAdminDTO extends ParkQuotePublicDTO {
-  isHidden: boolean;
 }
 
 // ----------------------------------------------------------------------------
@@ -922,6 +891,7 @@ export interface GuestDashboardDTO {
     contributionAccountNumber: string;
     contributionAccountName: string;
     contributionAmountNote: string;
+    syncVersion?: number;
   };
   stages: EventStage[];
   activeStage: EventStage;
@@ -933,7 +903,6 @@ export interface GuestDashboardDTO {
   revealedTeams: TeamWithMembersDTO[];
   teamRevealKey: string;
   revealedPairingRound: PairingRoundDTO | null;
-  parkQuotes: ParkQuotePublicDTO[];
   gamesLibrary: GamePublicDTO[];
   activeGame: ActiveGamePublicDTO | null;
   polls: PollPublicDTO[];
@@ -968,7 +937,6 @@ export interface AdminDashboardDTO {
   nicknamePool: PoolItem[];
   surprises: SurpriseRecord[];
   songs: SongAdminDTO[];
-  parkQuotes: ParkQuoteAdminDTO[];
   games: GameRecord[];
   gameSessions: GameSessionRecord[];
   scores: GameScoreAdminDTO[];
