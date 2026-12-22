@@ -28,7 +28,6 @@ export function RandomiserPanel({
   data: AdminDashboardDTO;
   onRefresh: () => Promise<void>;
 }) {
-  const [teamCount, setTeamCount] = useState(2);
   const [groupSize, setGroupSize] = useState(2);
   const [roundLabel, setRoundLabel] = useState("");
   const [newMission, setNewMission] = useState("");
@@ -84,11 +83,12 @@ export function RandomiserPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-base font-bold text-neutral-900">
-              Teams
+              2 Permanent Teams
             </h2>
             <p className="text-xs text-neutral-500">
-              Generate balanced teams, lock anyone in place, then reveal when
-              ready.
+              Generate balanced teams once for the whole day, then reveal when
+              everyone&apos;s checked in. Late arrivals auto-drop into the smaller
+              team.
             </p>
           </div>
 
@@ -106,35 +106,19 @@ export function RandomiserPanel({
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
-          <div className="w-36">
-            <label htmlFor="team-count-select" className={LABEL_CLS}>
-              Number of Teams
-            </label>
-            <select
-              id="team-count-select"
-              value={teamCount}
-              onChange={(e) => setTeamCount(Number(e.target.value))}
-              className={INPUT_CLS}
-            >
-              <option value={2}>2 Teams</option>
-              <option value={3}>3 Teams</option>
-              <option value={4}>4 Teams</option>
-            </select>
-          </div>
-
           <button
             type="button"
             disabled={busy || checkedInCount === 0}
             onClick={() =>
               void postRandomiser("teams", {
                 action: "generate_draft",
-                teamCount,
+                teamCount: 2,
               })
             }
             className={BTN_PRIMARY}
           >
             <Shuffle className="h-4 w-4" />
-            Generate Draft
+            Generate 2 Teams
           </button>
 
           {data.teams.length > 0 && (
@@ -315,7 +299,12 @@ export function RandomiserPanel({
         )}
       </section>
 
-      {/* 2. Pairings */}
+      {/* 2. Optional Pairings (Collapsed by default so Teams stay front-and-center) */}
+      <details className="rounded-xl bg-white border border-[#E7E3DA] p-4">
+        <summary className="text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+          Optional · Random Pairings &amp; Small Groups
+        </summary>
+        <div className="pt-4">
       <section className={`${CARD_CLS} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -441,6 +430,8 @@ export function RandomiserPanel({
           </div>
         )}
       </section>
+        </div>
+      </details>
 
       {/* 3. Secret Missions & Aliases (Collapsed to avoid accidental spoilers) */}
       <details className="rounded-xl bg-white border border-[#E7E3DA] p-4">

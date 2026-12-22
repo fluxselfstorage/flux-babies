@@ -66,7 +66,7 @@ export function AdminControlRoom({
   }> = [
     { key: "control", label: "Control", icon: LayoutDashboard },
     { key: "guests", label: "Guests & QR", icon: Users },
-    { key: "teams", label: "Teams & Pairs", icon: Shuffle },
+    { key: "teams", label: "Teams", icon: Shuffle },
     { key: "games", label: "Games & Scores", icon: Gamepad2 },
   ];
 

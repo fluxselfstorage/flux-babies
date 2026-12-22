@@ -260,6 +260,134 @@ export function LiveControlPanel({
         </div>
       </section>
 
+      {/* 2. Announcements (Surfaced right below Schedule for instant park broadcasts) */}
+      <section className={`${CARD_CLS} space-y-4`}>
+        <div>
+          <h3 className="font-display text-base font-bold text-neutral-900">
+            Announcements
+          </h3>
+          <p className="text-xs text-neutral-500">
+            Send a live update straight to every guest&apos;s Notification Bell.
+          </p>
+        </div>
+
+        <form onSubmit={handlePostAnnouncement} className="space-y-3">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="ann-headline" className={LABEL_CLS}>
+                Headline
+              </label>
+              <input
+                id="ann-headline"
+                required
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="e.g. Food is ready by the big tree"
+                className={INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label htmlFor="ann-body" className={LABEL_CLS}>
+                Details
+              </label>
+              <input
+                id="ann-body"
+                required
+                value={annBody}
+                onChange={(e) => setAnnBody(e.target.value)}
+                placeholder="Short message for everyone..."
+                className={INPUT_CLS}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label
+              htmlFor="ann-pin-check"
+              className="flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer"
+            >
+              <input
+                id="ann-pin-check"
+                type="checkbox"
+                checked={annPinned}
+                onChange={(e) => setAnnPinned(e.target.checked)}
+                className="h-4 w-4 accent-[#0E2A1F] rounded"
+              />
+              Pin to Guest Home
+            </label>
+            <button
+              type="submit"
+              disabled={busyKey !== null}
+              className={BTN_PRIMARY}
+            >
+              Post Announcement
+            </button>
+          </div>
+        </form>
+
+        {data.announcements.length > 0 && (
+          <div className="divide-y divide-neutral-100 border-t border-neutral-100 pt-2">
+            {data.announcements.map((ann) => (
+              <div
+                key={ann.id}
+                className="py-3 flex items-start justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="font-semibold text-sm text-neutral-900">
+                      {ann.title}
+                    </p>
+                    {ann.isPinned && (
+                      <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[11px] font-medium">
+                        Pinned
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-neutral-500 mt-0.5">{ann.body}</p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-label={ann.isPinned ? "Unpin announcement" : "Pin announcement"}
+                    onClick={async () => {
+                      await fetch(`/api/admin/announcements/${ann.id}`, {
+                        method: "PATCH",
+                      });
+                      await onRefresh();
+                    }}
+                    className={BTN_ICON_SECONDARY}
+                  >
+                    {ann.isPinned ? (
+                      <PinOff className="h-4 w-4" />
+                    ) : (
+                      <Pin className="h-4 w-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Delete announcement"
+                    onClick={async () => {
+                      if (
+                        !window.confirm(`Delete announcement "${ann.title}"?`)
+                      ) {
+                        return;
+                      }
+                      await fetch(`/api/admin/announcements/${ann.id}`, {
+                        method: "DELETE",
+                      });
+                      await onRefresh();
+                    }}
+                    className={BTN_ICON_DESTRUCTIVE}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Collapsed Pre-Event Setup (Already Configured) */}
       <details className="rounded-xl bg-white border border-[#E7E3DA] p-4">
         <summary className="text-xs font-semibold text-neutral-600 cursor-pointer select-none">
@@ -385,129 +513,6 @@ export function LiveControlPanel({
           </div>
         </form>
       </div>
-
-      {/* 2. Announcements */}
-      <section className={`${CARD_CLS} space-y-4`}>
-        <div>
-          <h3 className="font-display text-base font-bold text-neutral-900">
-            Announcements
-          </h3>
-          <p className="text-xs text-neutral-500">
-            Send a live update to every guest&apos;s home screen.
-          </p>
-        </div>
-
-        <form onSubmit={handlePostAnnouncement} className="space-y-3">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="ann-headline" className={LABEL_CLS}>
-                Headline
-              </label>
-              <input
-                id="ann-headline"
-                required
-                value={annTitle}
-                onChange={(e) => setAnnTitle(e.target.value)}
-                placeholder="e.g. Food is ready by the big tree"
-                className={INPUT_CLS}
-              />
-            </div>
-            <div>
-              <label htmlFor="ann-body" className={LABEL_CLS}>
-                Details
-              </label>
-              <input
-                id="ann-body"
-                required
-                value={annBody}
-                onChange={(e) => setAnnBody(e.target.value)}
-                placeholder="Short message for everyone..."
-                className={INPUT_CLS}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label
-              htmlFor="ann-pin-check"
-              className="flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer"
-            >
-              <input
-                id="ann-pin-check"
-                type="checkbox"
-                checked={annPinned}
-                onChange={(e) => setAnnPinned(e.target.checked)}
-                className="h-4 w-4 accent-[#0E2A1F] rounded"
-              />
-              Pin to Guest Home
-            </label>
-            <button
-              type="submit"
-              disabled={busyKey !== null}
-              className={BTN_PRIMARY}
-            >
-              Post Announcement
-            </button>
-          </div>
-        </form>
-
-        {data.announcements.length > 0 && (
-          <div className="divide-y divide-neutral-100 border-t border-neutral-100 pt-2">
-            {data.announcements.map((ann) => (
-              <div
-                key={ann.id}
-                className="py-3 flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="font-semibold text-sm text-neutral-900">
-                      {ann.title}
-                    </p>
-                    {ann.isPinned && (
-                      <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[11px] font-medium">
-                        Pinned
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-neutral-500 mt-0.5">{ann.body}</p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    aria-label={ann.isPinned ? "Unpin announcement" : "Pin announcement"}
-                    onClick={async () => {
-                      await fetch(`/api/admin/announcements/${ann.id}`, {
-                        method: "PATCH",
-                      });
-                      await onRefresh();
-                    }}
-                    className={BTN_ICON_SECONDARY}
-                  >
-                    {ann.isPinned ? (
-                      <PinOff className="h-4 w-4" />
-                    ) : (
-                      <Pin className="h-4 w-4" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Delete announcement"
-                    onClick={async () => {
-                      await fetch(`/api/admin/announcements/${ann.id}`, {
-                        method: "DELETE",
-                      });
-                      await onRefresh();
-                    }}
-                    className={BTN_ICON_DESTRUCTIVE}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
 
       {/* 3. Quick Settings: Dress Code, Aza, Spot Finder, Shared Album */}
       <section className={`${CARD_CLS} space-y-5`}>

@@ -69,6 +69,8 @@ export function PollsAwardsPanel({
     if (!scoreTarget || !scoreNote.trim()) return;
     const [kind, id] = scoreTarget.split(":");
     if (!id) return;
+    const parsedPoints = Number(points);
+    if (!Number.isFinite(parsedPoints) || parsedPoints === 0) return;
     setBusy(true);
     try {
       const res = await fetch("/api/admin/scores", {
@@ -76,7 +78,7 @@ export function PollsAwardsPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(kind === "team" ? { teamId: id } : { guestId: id }),
-          points: Number(points) || 10,
+          points: parsedPoints,
           note: scoreNote,
         }),
       });
@@ -389,6 +391,29 @@ export function PollsAwardsPanel({
           </div>
         )}
 
+        {data.leaderboard.individuals.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+              Individual Standings
+            </p>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {data.leaderboard.individuals.slice(0, 6).map((p, idx) => (
+                <div
+                  key={p.guestId}
+                  className="rounded-lg bg-white border border-neutral-200 px-3 py-2 flex items-center justify-between text-xs"
+                >
+                  <span className="font-medium text-neutral-900 truncate">
+                    #{idx + 1} {p.displayName}
+                  </span>
+                  <span className="font-mono font-semibold text-[#0E2A1F]">
+                    {p.points} pts
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {data.scores.length > 0 && (
           <div className="space-y-1.5 max-h-52 overflow-y-auto">
             {data.scores.map((sc) => (
@@ -408,6 +433,13 @@ export function PollsAwardsPanel({
                   type="button"
                   aria-label="Delete score"
                   onClick={async () => {
+                    if (
+                      !window.confirm(
+                        `Delete ${sc.points} pts for ${sc.targetName}?`
+                      )
+                    ) {
+                      return;
+                    }
                     await fetch(`/api/admin/scores/${sc.id}`, {
                       method: "DELETE",
                     });
