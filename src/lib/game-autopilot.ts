@@ -26,13 +26,13 @@ export const AUTO_PILOT_VOTING_SLUGS = new Set([
   "lagos_trivia",
 ]);
 
-export const AUTO_PILOT_VOTE_SECONDS = 60;
-export const AUTO_PILOT_TRIVIA_SECONDS = 25;
-export const AUTO_PILOT_REVEAL_PAUSE_SECONDS = 12;
-export const IMPOSTOR_LAST_SHOT_SECONDS = 35;
-export const MAFIA_PEEK_SECONDS = 45;
-export const MAFIA_NIGHT_SECONDS = 40;
-export const MAFIA_DAY_VOTE_SECONDS = 240;
+export const AUTO_PILOT_VOTE_SECONDS = 40;
+export const AUTO_PILOT_TRIVIA_SECONDS = 20;
+export const AUTO_PILOT_REVEAL_PAUSE_SECONDS = 10;
+export const IMPOSTOR_LAST_SHOT_SECONDS = 25;
+export const MAFIA_PEEK_SECONDS = 30;
+export const MAFIA_NIGHT_SECONDS = 30;
+export const MAFIA_DAY_VOTE_SECONDS = 120;
 export const CHARADES_TURN_SECONDS = 60;
 
 export interface ScoreAwardEntry {
@@ -44,8 +44,8 @@ export interface ScoreAwardEntry {
 
 export function getVoteDurationSeconds(gameSlug: string): number {
   if (gameSlug === "lagos_trivia") return AUTO_PILOT_TRIVIA_SECONDS;
-  if (gameSlug === "impostor" || gameSlug === "two_truths") return 240;
-  if (gameSlug === "who_dropped_track") return 60;
+  if (gameSlug === "impostor" || gameSlug === "two_truths") return 120;
+  if (gameSlug === "who_dropped_track") return 45;
   return AUTO_PILOT_VOTE_SECONDS;
 }
 
@@ -157,6 +157,12 @@ export function computeRoundScoreAwards(params: {
   const awards: Array<{ guestId: string; points: number; note: string }> = [];
   let correctCount = 0;
   let totalVoterCount = 0;
+  const authorId =
+    gameSlug === "who_said_it"
+      ? roundState.whoSaidItAuthorId
+      : gameSlug === "who_dropped_track"
+      ? roundState.trackSubmitterId
+      : undefined;
 
   for (const [guestId, resp] of Object.entries(roundState.responses)) {
     if (
@@ -164,6 +170,9 @@ export function computeRoundScoreAwards(params: {
       roundState.spotlightGuestId &&
       guestId === roundState.spotlightGuestId
     ) {
+      continue;
+    }
+    if (authorId && guestId === authorId) {
       continue;
     }
     totalVoterCount += 1;
@@ -187,6 +196,19 @@ export function computeRoundScoreAwards(params: {
       guestId: roundState.spotlightGuestId,
       points: 20,
       note: "Two Truths & a Lie fooled the crew",
+    });
+  }
+
+  if (
+    (gameSlug === "who_said_it" || gameSlug === "who_dropped_track") &&
+    authorId &&
+    totalVoterCount > 0 &&
+    correctCount < Math.ceil(totalVoterCount / 2)
+  ) {
+    awards.push({
+      guestId: authorId,
+      points: 10,
+      note: `${gameName} kept it undercover`,
     });
   }
 
@@ -266,7 +288,7 @@ export function canAutoAdvanceRevealedRound(
     return false;
   }
   const advMs = Date.parse(roundState.autoAdvanceAt);
-  return !Number.isNaN(advMs) && nowMs + 500 >= advMs;
+  return !Number.isNaN(advMs) && nowMs + 1500 >= advMs;
 }
 
 export function applyRoundReveal(params: {
@@ -479,6 +501,7 @@ export function initMafiaState(
     detectiveHitGuestIds: [],
     phaseEndsAt: new Date(nowMs + MAFIA_PEEK_SECONDS * 1000).toISOString(),
     readyGuestIds: [],
+    villagerInstinctHits: {},
   };
 }
 
@@ -557,6 +580,9 @@ function resolveMafiaNight(
   let detectiveTarget: string | null = null;
   let detectiveGuestId: string | null = null;
 
+  const nextVillagerHits: Record<string, number> = {
+    ...(mafia.villagerInstinctHits ?? {}),
+  };
   for (const actorId of mafia.aliveGuestIds) {
     const targetId = mafia.nightActions[actorId];
     if (!targetId || !aliveSet.has(targetId)) continue;
@@ -569,16 +595,25 @@ function resolveMafiaNight(
     } else if (role === "Detective") {
       detectiveTarget = targetId;
       detectiveGuestId = actorId;
+    } else if (role === "Villager" && roles[targetId] === "Mafia") {
+      nextVillagerHits[actorId] = (nextVillagerHits[actorId] ?? 0) + 1;
     }
   }
 
   let killTarget: string | null = null;
   let bestCount = 0;
+  let bestTargets: string[] = [];
   for (const [targetId, count] of mafiaVotes.entries()) {
     if (count > bestCount) {
       bestCount = count;
-      killTarget = targetId;
+      bestTargets = [targetId];
+    } else if (count === bestCount) {
+      bestTargets.push(targetId);
     }
+  }
+  if (bestTargets.length > 0) {
+    killTarget =
+      bestTargets[Math.floor(Math.random() * bestTargets.length)] ?? null;
   }
 
   const nextClues = { ...mafia.detectiveClues };
@@ -631,6 +666,7 @@ function resolveMafiaNight(
     detectiveClues: nextClues,
     doctorSaveGuestIds: nextDoctorSaves,
     detectiveHitGuestIds: nextDetectiveHits,
+    villagerInstinctHits: nextVillagerHits,
     lastDawnSummary: dawnSummary,
     winner,
     phase: winner ? "game_over" : "day_vote",
@@ -844,7 +880,22 @@ export function submitMafiaAction(params: {
       return { ok: false, error: "Choose an active player.", status: 400 };
     }
 
+    const roles = roundState.rolesByGuestId ?? {};
     if (mafia.phase === "night") {
+      if (roles[guestId] === "Mafia" && roles[targetId] === "Mafia") {
+        return {
+          ok: false,
+          error: "You can't eliminate your own Mafia partner!",
+          status: 400,
+        };
+      }
+      if (roles[guestId] !== "Doctor" && targetId === guestId) {
+        return {
+          ok: false,
+          error: "Pick another player!",
+          status: 400,
+        };
+      }
       const nextActions = { ...mafia.nightActions, [guestId]: targetId };
       const updatedState: GameRoundState = {
         ...roundState,
@@ -861,6 +912,13 @@ export function submitMafiaAction(params: {
     }
 
     if (mafia.phase === "day_vote") {
+      if (targetId === guestId) {
+        return {
+          ok: false,
+          error: "You can't vote yourself out!",
+          status: 400,
+        };
+      }
       const nextVotes = { ...mafia.dayVotes, [guestId]: targetId };
       const updatedState: GameRoundState = {
         ...roundState,
@@ -895,7 +953,7 @@ export function advanceMafiaPhase(params: {
     return { changed: false, nextRoundState: roundState, scoreAwards: [] };
   }
   const endMs = Date.parse(mafia.phaseEndsAt);
-  if (Number.isNaN(endMs) || nowMs + 500 < endMs) {
+  if (Number.isNaN(endMs) || nowMs + 1500 < endMs) {
     return { changed: false, nextRoundState: roundState, scoreAwards: [] };
   }
 

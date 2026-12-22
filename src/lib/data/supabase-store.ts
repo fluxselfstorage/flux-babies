@@ -494,6 +494,7 @@ function mapAwardVote(row: any): AwardVoteRecord {
 
 export class SupabaseRepository implements EventRepository {
   readonly mode = "supabase" as const;
+  private cachedEventId: string | null = null;
 
   private get db(): SupabaseClient {
     return getSupabaseAdminClient();
@@ -509,7 +510,15 @@ export class SupabaseRepository implements EventRepository {
     if (error || !data) {
       throw new Error("No event found in Supabase. Run supabase-schema.sql first.");
     }
-    return mapEvent(data);
+    const event = mapEvent(data);
+    this.cachedEventId = event.id;
+    return event;
+  }
+
+  private async getEventIdFast(): Promise<string> {
+    if (this.cachedEventId) return this.cachedEventId;
+    const ev = await this.getPrimaryEvent();
+    return ev.id;
   }
 
   private async logActivity(
@@ -529,12 +538,7 @@ export class SupabaseRepository implements EventRepository {
   }
 
   private async bumpSyncVersion(eventId: string): Promise<void> {
-    const { data } = await this.db
-      .from("events")
-      .select("sync_version")
-      .eq("id", eventId)
-      .maybeSingle();
-    const next = Number(data?.sync_version ?? 1) + 1;
+    const next = (Math.floor(Date.now() / 100) % 1_900_000_000) + 1000;
     await this.db
       .from("events")
       .update({ sync_version: next })
@@ -575,8 +579,11 @@ export class SupabaseRepository implements EventRepository {
   }
 
   private async loadGuestBundle() {
-    const event = await this.getPrimaryEvent();
+    const knownEventId = this.cachedEventId;
+    const preEvent = knownEventId ? null : await this.getPrimaryEvent();
+    const eventId = knownEventId ?? preEvent!.id;
     const [
+      eventRes,
       stagesRes,
       guestsRes,
       annRes,
@@ -596,25 +603,32 @@ export class SupabaseRepository implements EventRepository {
       awardsRes,
       awardVotesRes,
     ] = await Promise.all([
-      this.db.from("event_stages").select("*").eq("event_id", event.id),
-      this.db.from("event_guests").select("*").eq("event_id", event.id),
-      this.db.from("announcements").select("*").eq("event_id", event.id),
-      this.db.from("teams").select("*").eq("event_id", event.id),
-      this.db.from("team_members").select("*").eq("event_id", event.id),
-      this.db.from("pairing_rounds").select("*").eq("event_id", event.id),
-      this.db.from("pairing_members").select("*").eq("event_id", event.id),
-      this.db.from("surprises").select("*").eq("event_id", event.id),
-      this.db.from("song_submissions").select("*").eq("event_id", event.id),
-      this.db.from("park_quotes").select("*").eq("event_id", event.id),
-      this.db.from("games").select("*").eq("event_id", event.id),
-      this.db.from("game_sessions").select("*").eq("event_id", event.id),
-      this.db.from("game_scores").select("*").eq("event_id", event.id),
-      this.db.from("polls").select("*").eq("event_id", event.id),
-      this.db.from("poll_options").select("*").eq("event_id", event.id),
-      this.db.from("votes").select("*").eq("event_id", event.id),
-      this.db.from("awards").select("*").eq("event_id", event.id),
-      this.db.from("award_votes").select("*").eq("event_id", event.id),
+      knownEventId
+        ? this.db.from("events").select("*").eq("id", eventId).single()
+        : Promise.resolve({ data: null, error: null }),
+      this.db.from("event_stages").select("*").eq("event_id", eventId),
+      this.db.from("event_guests").select("*").eq("event_id", eventId),
+      this.db.from("announcements").select("*").eq("event_id", eventId),
+      this.db.from("teams").select("*").eq("event_id", eventId),
+      this.db.from("team_members").select("*").eq("event_id", eventId),
+      this.db.from("pairing_rounds").select("*").eq("event_id", eventId),
+      this.db.from("pairing_members").select("*").eq("event_id", eventId),
+      this.db.from("surprises").select("*").eq("event_id", eventId),
+      this.db.from("song_submissions").select("*").eq("event_id", eventId),
+      this.db.from("park_quotes").select("*").eq("event_id", eventId),
+      this.db.from("games").select("*").eq("event_id", eventId),
+      this.db.from("game_sessions").select("*").eq("event_id", eventId),
+      this.db.from("game_scores").select("*").eq("event_id", eventId),
+      this.db.from("polls").select("*").eq("event_id", eventId),
+      this.db.from("poll_options").select("*").eq("event_id", eventId),
+      this.db.from("votes").select("*").eq("event_id", eventId),
+      this.db.from("awards").select("*").eq("event_id", eventId),
+      this.db.from("award_votes").select("*").eq("event_id", eventId),
     ]);
+    const event = eventRes.data
+      ? mapEvent(eventRes.data)
+      : preEvent ?? (await this.getPrimaryEvent());
+    this.cachedEventId = event.id;
 
     const stages = (stagesRes.data ?? []).map(mapStage);
     const guests = (guestsRes.data ?? []).map(mapGuest);
@@ -1203,9 +1217,10 @@ export class SupabaseRepository implements EventRepository {
       .from("event_guests")
       .update(updatePayload)
       .eq("id", guestId);
-    await this.logActivity(guest.eventId, "guest", guest.displayName, "rsvp_updated", {
+    await this.bumpSyncVersion(guest.eventId);
+    void this.logActivity(guest.eventId, "guest", guest.displayName, "rsvp_updated", {
       rsvpStatus,
-    });
+    }).catch(() => {});
   }
 
   async checkinGuestAtVenue(
@@ -1288,12 +1303,13 @@ export class SupabaseRepository implements EventRepository {
         .select("*")
         .single();
 
-      await this.logActivity(
+      await this.bumpSyncVersion(event.id);
+      void this.logActivity(
         event.id,
         "guest",
         guest.displayName,
         "checked_in_at_park"
-      );
+      ).catch(() => {});
       return { ok: true, guest: updated ? mapGuest(updated) : guest };
     }
 
@@ -1310,9 +1326,10 @@ export class SupabaseRepository implements EventRepository {
       .from("event_guests")
       .update({ mission_completed: next })
       .eq("id", guestId);
-    await this.logActivity(guest.eventId, "guest", guest.displayName, "mission_toggled", {
+    await this.bumpSyncVersion(guest.eventId);
+    void this.logActivity(guest.eventId, "guest", guest.displayName, "mission_toggled", {
       completed: next,
-    });
+    }).catch(() => {});
     return next;
   }
 
@@ -1407,10 +1424,11 @@ export class SupabaseRepository implements EventRepository {
       return { ok: false, error: "Unable to submit song.", status: 400 };
     }
 
-    await this.logActivity(event.id, "guest", guest.displayName, "song_submitted", {
+    await this.bumpSyncVersion(event.id);
+    void this.logActivity(event.id, "guest", guest.displayName, "song_submitted", {
       title: input.title.trim(),
       artist: input.artist.trim(),
-    });
+    }).catch(() => {});
     return { ok: true, id: inserted.id };
   }
 
@@ -1683,6 +1701,7 @@ export class SupabaseRepository implements EventRepository {
 
     if (error || !inserted) throw new Error("Failed to add guest");
     const created = mapGuest(inserted);
+    await this.bumpSyncVersion(event.id);
     await this.logActivity(event.id, "admin", adminName, "guest_added", {
       name: created.displayName,
     });
@@ -1761,6 +1780,7 @@ export class SupabaseRepository implements EventRepository {
       .select("*")
       .eq("event_id", existing.eventId);
 
+    await this.bumpSyncVersion(existing.eventId);
     await this.logActivity(
       existing.eventId,
       "admin",
@@ -1781,6 +1801,7 @@ export class SupabaseRepository implements EventRepository {
     const guest = await this.getGuestById(guestId);
     if (!guest) return;
     await this.db.from("event_guests").delete().eq("id", guestId);
+    await this.bumpSyncVersion(guest.eventId);
     await this.logActivity(guest.eventId, "admin", adminName, "guest_deleted", {
       name: guest.displayName,
     });
@@ -1877,6 +1898,7 @@ export class SupabaseRepository implements EventRepository {
       .single();
 
     await this.db.from("event_guests").delete().eq("id", sourceGuestId);
+    await this.bumpSyncVersion(target.eventId);
     await this.logActivity(target.eventId, "admin", adminName, "guests_merged", {
       removedName: source.displayName,
       keptName: target.displayName,
@@ -2032,6 +2054,7 @@ export class SupabaseRepository implements EventRepository {
         .eq("event_id", eventId);
       await this.logActivity(eventId, "admin", adminName, "teams_hidden");
     }
+    await this.bumpSyncVersion(eventId);
   }
 
   async mutatePairings(
@@ -2151,6 +2174,7 @@ export class SupabaseRepository implements EventRepository {
           .eq("id", target.id);
       }
     }
+    await this.bumpSyncVersion(eventId);
   }
 
   async mutateMissions(
@@ -2366,9 +2390,26 @@ export class SupabaseRepository implements EventRepository {
   async deleteSong(adminName: string, songId: string): Promise<void> {
     const event = await this.getPrimaryEvent();
     await this.db.from("song_submissions").delete().eq("id", songId);
+    await this.bumpSyncVersion(event.id);
     await this.logActivity(event.id, "admin", adminName, "song_deleted", {
       songId,
     });
+  }
+
+  async getApprovedSpotifySyncPayload(): Promise<{
+    playlistUrl: string;
+    trackIds: string[];
+  }> {
+    const event = await this.getPrimaryEvent();
+    const { data: rows } = await this.db
+      .from("song_submissions")
+      .select("spotify_track_id, spotify_url, status")
+      .eq("event_id", event.id)
+      .eq("status", "approved");
+    const trackIds = (rows ?? [])
+      .map((s) => s.spotify_track_id || parseSpotifyTrackId(s.spotify_url ?? "") || "")
+      .filter((id): id is string => Boolean(id));
+    return { playlistUrl: event.spotifyPlaylistUrl, trackIds };
   }
 
   async createParkQuote(
@@ -2393,9 +2434,10 @@ export class SupabaseRepository implements EventRepository {
     if (error || !data) {
       return { ok: false, error: "Failed to post quote.", status: 400 };
     }
-    await this.logActivity(event.id, "guest", guest.displayName, "quote_posted", {
+    await this.bumpSyncVersion(event.id);
+    void this.logActivity(event.id, "guest", guest.displayName, "quote_posted", {
       saidBy: saidBy.trim(),
-    });
+    }).catch(() => {});
     return { ok: true, id: data.id };
   }
 
@@ -2414,6 +2456,7 @@ export class SupabaseRepository implements EventRepository {
       .from("park_quotes")
       .update({ is_hidden: isHidden })
       .eq("id", quoteId);
+    await this.bumpSyncVersion(data.event_id);
     await this.logActivity(
       data.event_id,
       "admin",
@@ -2426,6 +2469,7 @@ export class SupabaseRepository implements EventRepository {
   async deleteParkQuote(adminName: string, quoteId: string): Promise<void> {
     const event = await this.getPrimaryEvent();
     await this.db.from("park_quotes").delete().eq("id", quoteId);
+    await this.bumpSyncVersion(event.id);
     await this.logActivity(event.id, "admin", adminName, "quote_deleted", {
       quoteId,
     });
@@ -2435,9 +2479,9 @@ export class SupabaseRepository implements EventRepository {
     guestId: string,
     choice: string
   ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-    const event = await this.getPrimaryEvent();
-    const eventId = event.id;
-    const [sessionRes, guestsRes] = await Promise.all([
+    const eventId = await this.getEventIdFast();
+    const [eventRes, sessionRes, guestsRes, gamesRes] = await Promise.all([
+      this.db.from("events").select("*").eq("id", eventId).single(),
       this.db
         .from("game_sessions")
         .select("*")
@@ -2445,7 +2489,12 @@ export class SupabaseRepository implements EventRepository {
         .eq("status", "active")
         .maybeSingle(),
       this.db.from("event_guests").select("*").eq("event_id", eventId),
+      this.db.from("games").select("*").eq("event_id", eventId),
     ]);
+    if (!eventRes.data) {
+      return { ok: false, error: "Event not found.", status: 404 };
+    }
+    const event = mapEvent(eventRes.data);
     if (!sessionRes.data) {
       return { ok: false, error: "No active game round right now.", status: 404 };
     }
@@ -2455,15 +2504,10 @@ export class SupabaseRepository implements EventRepository {
       return { ok: false, error: "Guest record not found.", status: 404 };
     }
     const session = mapGameSession(sessionRes.data);
-    const { data: gameRow } = await this.db
-      .from("games")
-      .select("*")
-      .eq("id", session.gameId)
-      .maybeSingle();
-    if (!gameRow) {
+    const game = (gamesRes.data ?? []).map(mapGame).find((g) => g.id === session.gameId);
+    if (!game) {
       return { ok: false, error: "Game not found.", status: 404 };
     }
-    const game = mapGame(gameRow);
     const teams =
       game.slug === "charades" || game.slug === "lagos_trivia"
         ? await this.loadTeamsForEvent(eventId, guests)
@@ -2869,9 +2913,9 @@ export class SupabaseRepository implements EventRepository {
     | { ok: true; noop?: boolean; actionTaken?: "revealed" | "advanced" }
     | { ok: false; error: string; status: number }
   > {
-    const event = await this.getPrimaryEvent();
-    const eventId = event.id;
-    const [sessionRes, guestsRes] = await Promise.all([
+    const eventId = await this.getEventIdFast();
+    const [eventRes, sessionRes, guestsRes, gamesRes] = await Promise.all([
+      this.db.from("events").select("*").eq("id", eventId).single(),
       this.db
         .from("game_sessions")
         .select("*")
@@ -2879,7 +2923,12 @@ export class SupabaseRepository implements EventRepository {
         .eq("status", "active")
         .maybeSingle(),
       this.db.from("event_guests").select("*").eq("event_id", eventId),
+      this.db.from("games").select("*").eq("event_id", eventId),
     ]);
+    if (!eventRes.data) {
+      return { ok: false, error: "Event not found.", status: 404 };
+    }
+    const event = mapEvent(eventRes.data);
     const guests = (guestsRes.data ?? []).map(mapGuest);
     const guest = guests.find((g) => g.id === guestId);
     if (!guest) {
@@ -2893,15 +2942,10 @@ export class SupabaseRepository implements EventRepository {
     if (session.id !== input.sessionId || currentRoundNumber !== input.roundNumber) {
       return { ok: true, noop: true };
     }
-    const { data: gameRow } = await this.db
-      .from("games")
-      .select("*")
-      .eq("id", session.gameId)
-      .maybeSingle();
-    if (!gameRow) {
+    const game = (gamesRes.data ?? []).map(mapGame).find((g) => g.id === session.gameId);
+    if (!game) {
       return { ok: false, error: "Game not found.", status: 404 };
     }
-    const game = mapGame(gameRow);
     const [teams, songs] = await Promise.all([
       game.slug === "charades" || game.slug === "lagos_trivia"
         ? this.loadTeamsForEvent(eventId, guests)
@@ -2938,19 +2982,21 @@ export class SupabaseRepository implements EventRepository {
         guests: bundle.guests,
       });
       if (!mRes.changed) return { ok: true, noop: true };
-      await insertAwards(mRes.scoreAwards);
-      await this.db
-        .from("game_sessions")
-        .update({ round_state: mRes.nextRoundState })
-        .eq("id", session.id);
-      await this.bumpSyncVersion(eventId);
+      await Promise.all([
+        insertAwards(mRes.scoreAwards),
+        this.db
+          .from("game_sessions")
+          .update({ round_state: mRes.nextRoundState })
+          .eq("id", session.id),
+        this.bumpSyncVersion(eventId),
+      ]);
       return { ok: true, actionTaken: "advanced" };
     }
 
     if (input.phase === "charades" && game.slug === "charades") {
       if (
         !session.roundState.charades?.turnEndsAt ||
-        Date.now() + 500 < Date.parse(session.roundState.charades.turnEndsAt)
+        Date.now() + 1500 < Date.parse(session.roundState.charades.turnEndsAt)
       ) {
         return { ok: true, noop: true };
       }
@@ -2965,11 +3011,13 @@ export class SupabaseRepository implements EventRepository {
         includeSpicyPrompts: bundle.event.includeSpicyPrompts,
       });
       if (!cRes.ok) return { ok: true, noop: true };
-      await this.db
-        .from("game_sessions")
-        .update({ round_state: cRes.nextRoundState })
-        .eq("id", session.id);
-      await this.bumpSyncVersion(eventId);
+      await Promise.all([
+        this.db
+          .from("game_sessions")
+          .update({ round_state: cRes.nextRoundState })
+          .eq("id", session.id),
+        this.bumpSyncVersion(eventId),
+      ]);
       return { ok: true, actionTaken: "revealed" };
     }
 
@@ -2988,19 +3036,21 @@ export class SupabaseRepository implements EventRepository {
       const endsMs = session.roundState.roundEndsAt
         ? Date.parse(session.roundState.roundEndsAt)
         : NaN;
-      if (!Number.isNaN(endsMs) && Date.now() + 500 < endsMs) {
+      if (!Number.isNaN(endsMs) && Date.now() + 1500 < endsMs) {
         return { ok: false, error: "Last-Shot timer is still active.", status: 409 };
       }
       const res = resolveImpostorLastShotPhase({
         gameName: game.name,
         roundState: session.roundState,
       });
-      await insertAwards(res.scoreAwards);
-      await this.db
-        .from("game_sessions")
-        .update({ round_state: res.nextRoundState })
-        .eq("id", session.id);
-      await this.bumpSyncVersion(eventId);
+      await Promise.all([
+        insertAwards(res.scoreAwards),
+        this.db
+          .from("game_sessions")
+          .update({ round_state: res.nextRoundState })
+          .eq("id", session.id),
+        this.bumpSyncVersion(eventId),
+      ]);
       return { ok: true, actionTaken: "revealed" };
     }
 
@@ -3016,7 +3066,7 @@ export class SupabaseRepository implements EventRepository {
           gameSlug: game.slug,
           roundState: session.roundState,
           guests: bundle.guests,
-          nowMs: Date.now() + 500,
+          nowMs: Date.now() + 1500,
         })
       ) {
         return { ok: false, error: "Voting round is still active.", status: 409 };
@@ -3070,12 +3120,14 @@ export class SupabaseRepository implements EventRepository {
         await insertAwards(res.scoreAwards);
       }
 
-      await this.db
-        .from("game_sessions")
-        .update({ round_state: nextRoundState })
-        .eq("id", session.id);
-
-      await this.logActivity(
+      await Promise.all([
+        this.db
+          .from("game_sessions")
+          .update({ round_state: nextRoundState })
+          .eq("id", session.id),
+        this.bumpSyncVersion(eventId),
+      ]);
+      void this.logActivity(
         eventId,
         "system",
         "Auto-Pilot",
@@ -3084,8 +3136,7 @@ export class SupabaseRepository implements EventRepository {
           game: game.name,
           roundNumber: nextRoundState.roundNumber ?? 1,
         }
-      );
-      await this.bumpSyncVersion(eventId);
+      ).catch(() => {});
       return { ok: true, actionTaken: "revealed" };
     }
 
@@ -3120,12 +3171,14 @@ export class SupabaseRepository implements EventRepository {
       delta: 1,
     });
 
-    await this.db
-      .from("game_sessions")
-      .update({ round_state: nextState })
-      .eq("id", session.id);
-
-    await this.logActivity(
+    await Promise.all([
+      this.db
+        .from("game_sessions")
+        .update({ round_state: nextState })
+        .eq("id", session.id),
+      this.bumpSyncVersion(eventId),
+    ]);
+    void this.logActivity(
       eventId,
       "guest",
       guest.displayName,
@@ -3135,8 +3188,7 @@ export class SupabaseRepository implements EventRepository {
         roundNumber: nextState.roundNumber ?? 1,
         manual: Boolean(input.manual),
       }
-    );
-    await this.bumpSyncVersion(eventId);
+    ).catch(() => {});
     return { ok: true, actionTaken: "advanced" };
   }
 

@@ -31,7 +31,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "group",
     phoneInvolvement: "medium",
     participantCount: "All checked-in guests",
-    durationMinutes: 30,
+    durationMinutes: 15,
     instructions:
       "Tap who owns the title before the timer runs out. Results drop automatically when everyone votes.",
     scoringRules: "Pure bragging rights, loud debates, and instant receipts.",
@@ -76,7 +76,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "group",
     phoneInvolvement: "medium",
     participantCount: "All checked-in guests",
-    durationMinutes: 20,
+    durationMinutes: 15,
     instructions:
       "Lock in A or B before the timer runs out. Once revealed, voter names drop — the smaller side gets 45 seconds to defend themselves!",
     scoringRules: "Pure bragging rights, strong opinions, and loud debates.",
@@ -116,7 +116,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "group",
     phoneInvolvement: "medium",
     participantCount: "All checked-in guests",
-    durationMinutes: 15,
+    durationMinutes: 10,
     instructions:
       "Read the quote, scan the circle, and guess who dropped it before time runs out.",
     scoringRules: "Correct guessers earn +10 pts when the author is revealed.",
@@ -146,7 +146,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "group",
     phoneInvolvement: "medium",
     participantCount: "All checked-in guests",
-    durationMinutes: 20,
+    durationMinutes: 15,
     instructions:
       "Peek at your private card. Go around the circle once with 1-word clues, then vote on your phone. Caught Impostors get one last shot to guess the word!",
     scoringRules: "+10 pts to spotters; +20 pts to surviving Impostors; +5 pts for a Last-Shot guess.",
@@ -191,7 +191,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "individual",
     phoneInvolvement: "medium",
     participantCount: "Everyone takes a turn",
-    durationMinutes: 15,
+    durationMinutes: 10,
     instructions:
       "Speaker tells 3 stories out loud and secretly locks their lie on their phone. Everyone else guesses #1, #2, or #3!",
     scoringRules: "+10 pts for spotting the lie; +20 pts if the speaker fools most of the circle.",
@@ -212,7 +212,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "group",
     phoneInvolvement: "medium",
     participantCount: "6–12 players",
-    durationMinutes: 25,
+    durationMinutes: 20,
     instructions:
       "Peek at your role and tap Ready. At Night everyone taps silently on their phone; by Day argue face-to-face and vote someone out!",
     scoringRules: "Winning side: +20 pts (+25 if you survive). Doctor save: +10. Detective catch: +5.",
@@ -233,7 +233,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "group",
     phoneInvolvement: "low",
     participantCount: "Whole circle",
-    durationMinutes: 15,
+    durationMinutes: 10,
     instructions:
       "Flip one card at a time from the shuffled deck. Everyone gives a quick answer — or pick 2–3 people to go deep before moving on.",
     scoringRules: "No scores — just good vibes and real gist.",
@@ -268,7 +268,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "team",
     phoneInvolvement: "low",
     participantCount: "Teams",
-    durationMinutes: 20,
+    durationMinutes: 15,
     instructions:
       "On your team's turn, step up as Actor to reveal your secret word. Act without speaking — the opposing team confirms when your squad nails it!",
     scoringRules: "+10 team points per guessed prompt within 60 seconds.",
@@ -312,7 +312,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "team",
     phoneInvolvement: "medium",
     participantCount: "Teams",
-    durationMinutes: 20,
+    durationMinutes: 15,
     instructions:
       "First teammate to tap A, B, C, or D locks in your team's answer within 25 seconds. Right answers score +10 team points!",
     scoringRules: "+10 team points per correct answer.",
@@ -357,7 +357,7 @@ export const CURATED_GAMES_LIBRARY: SeedGameDefinition[] = [
     format: "group",
     phoneInvolvement: "medium",
     participantCount: "All checked-in guests",
-    durationMinutes: 15,
+    durationMinutes: 10,
     instructions:
       "Hit play on the preview card, watch who's mouthing every word, and guess the DJ before the reveal.",
     scoringRules: "Correct guessers earn +10 pts when the submitter is revealed.",

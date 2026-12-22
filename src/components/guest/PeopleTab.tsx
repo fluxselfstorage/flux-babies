@@ -1,10 +1,17 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { CheckCircle2, Shuffle } from "lucide-react";
+import { Shuffle, CheckCircle2 } from "lucide-react";
 import type { GuestDashboardDTO } from "@/lib/types";
+import { ParkQuoteWall } from "@/components/guest/ParkQuoteWall";
 
-export function PeopleTab({ data }: { data: GuestDashboardDTO }) {
+export function PeopleTab({
+  data,
+  onRefresh,
+}: {
+  data: GuestDashboardDTO;
+  onRefresh: () => Promise<void>;
+}) {
   const checkedInGuests = data.attendees.filter((a) => Boolean(a.checkedInAt));
   const myTeam = data.revealedTeams.find((t) =>
     t.members.some((m) => m.guestId === data.self.id)
@@ -163,6 +170,13 @@ export function PeopleTab({ data }: { data: GuestDashboardDTO }) {
           })}
         </div>
       </div>
+
+      {/* Out-of-Context Park Quote Wall */}
+      <ParkQuoteWall
+        quotes={data.parkQuotes}
+        attendees={data.attendees}
+        onRefresh={onRefresh}
+      />
     </div>
   );
 }

@@ -404,6 +404,7 @@ export interface MafiaGameState {
   detectiveHitGuestIds: string[];
   phaseEndsAt: string | null;
   readyGuestIds?: string[];
+  villagerInstinctHits?: Record<string, number>;
 }
 
 export interface CharadesRoundState {
@@ -629,6 +630,7 @@ export interface ActiveGamePublicDTO {
     lastDawnSummary: string;
     winner: "town" | "mafia" | null;
     myMafiaPartnerNames: string[];
+    myMafiaPartnerIds?: string[];
     myDetectiveClues: Array<{
       targetGuestId: string;
       targetName: string;
@@ -641,6 +643,7 @@ export interface ActiveGamePublicDTO {
     phaseEndsAt: string | null;
     isAlive: boolean;
     partnerNightHint?: { partnerName: string; targetName: string } | null;
+    sharpestVillager?: { displayName: string; hits: number } | null;
     waitingOnNames?: string[];
   };
   // Private Impostor card ONLY for the current guest:
@@ -784,6 +787,7 @@ export interface PublicEventOverviewDTO {
     dressCode: string;
     activeStageKey: StageKey;
     checkInOpen: boolean;
+    maxSongsPerGuest: number;
   };
   activeStage: EventStage;
   checkedInCount: number;
@@ -864,6 +868,10 @@ export interface GuestDashboardDTO {
     approvedSongs: SongPublicDTO[];
     mySubmissions: SongPublicDTO[];
     remainingQuota: number;
+  };
+  missionProgress?: {
+    completed: number;
+    total: number;
   };
   syncedAt: string;
 }

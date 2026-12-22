@@ -272,6 +272,11 @@ export interface EventRepository {
 
   deleteSong(adminName: string, songId: string): Promise<void>;
 
+  getApprovedSpotifySyncPayload(): Promise<{
+    playlistUrl: string;
+    trackIds: string[];
+  }>;
+
   createParkQuote(
     guestId: string,
     quoteText: string,

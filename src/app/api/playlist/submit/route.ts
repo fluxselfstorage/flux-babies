@@ -1,7 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireGuest } from "@/lib/auth/guards";
 import { getRepository } from "@/lib/data";
+import {
+  isSpotifySyncConfigured,
+  syncTracksToSpotifyPlaylist,
+} from "@/lib/spotify-sync";
 
 const songSchema = z.object({
   title: z.string().trim().min(1, "Track title is required").max(120),
@@ -49,6 +53,22 @@ export async function POST(req: Request) {
   const res = await repo.submitSong(auth.guest.id, parsed.data);
   if (!res.ok) {
     return NextResponse.json({ error: res.error }, { status: res.status });
+  }
+
+  if (isSpotifySyncConfigured()) {
+    after(async () => {
+      try {
+        const payload = await repo.getApprovedSpotifySyncPayload();
+        if (payload.trackIds.length > 0) {
+          await syncTracksToSpotifyPlaylist(
+            payload.trackIds,
+            payload.playlistUrl
+          );
+        }
+      } catch {
+        // Best-effort non-blocking Spotify sync
+      }
+    });
   }
 
   return NextResponse.json({ ok: true, id: res.id }, { status: 201 });

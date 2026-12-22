@@ -697,12 +697,16 @@ export function sanitizeActiveGameDTO(params: {
   if (game.slug === "mafia" && rs.mafia) {
     const m = rs.mafia;
     const isAlive = m.aliveGuestIds.includes(currentGuestId);
-    const myMafiaPartnerNames =
+    const myMafiaPartners =
       myMafiaRole === "Mafia"
-        ? Object.entries(rs.rolesByGuestId ?? {})
-            .filter(([id, role]) => role === "Mafia" && id !== currentGuestId)
-            .map(([id]) => guestsById.get(id)?.displayName ?? "Partner")
+        ? Object.entries(rs.rolesByGuestId ?? {}).filter(
+            ([id, role]) => role === "Mafia" && id !== currentGuestId
+          )
         : [];
+    const myMafiaPartnerIds = myMafiaPartners.map(([id]) => id);
+    const myMafiaPartnerNames = myMafiaPartners.map(
+      ([id]) => guestsById.get(id)?.displayName ?? "Partner"
+    );
     let partnerNightHint:
       | { partnerName: string; targetName: string }
       | null
@@ -764,6 +768,21 @@ export function sanitizeActiveGameDTO(params: {
         .map((id) => firstNameOf(id));
       if (pending.length > 0) mafiaWaitingOnNames = pending;
     }
+    let sharpestVillager:
+      | { displayName: string; hits: number }
+      | null
+      | undefined;
+    if (m.phase === "game_over") {
+      const top = Object.entries(m.villagerInstinctHits ?? {})
+        .filter(([, hits]) => hits > 0)
+        .sort((a, b) => b[1] - a[1])[0];
+      sharpestVillager = top
+        ? {
+            displayName: guestsById.get(top[0])?.displayName ?? "Villager",
+            hits: top[1],
+          }
+        : null;
+    }
     mafiaState = {
       phase: m.phase,
       dayNumber: m.dayNumber,
@@ -772,6 +791,7 @@ export function sanitizeActiveGameDTO(params: {
       lastDawnSummary: m.lastDawnSummary,
       winner: m.winner,
       myMafiaPartnerNames,
+      ...(myMafiaRole === "Mafia" ? { myMafiaPartnerIds } : {}),
       myDetectiveClues,
       myActionSubmitted,
       submittedCount,
@@ -779,6 +799,7 @@ export function sanitizeActiveGameDTO(params: {
       phaseEndsAt: m.phaseEndsAt,
       isAlive,
       ...(partnerNightHint !== undefined ? { partnerNightHint } : {}),
+      ...(sharpestVillager !== undefined ? { sharpestVillager } : {}),
       ...(mafiaWaitingOnNames ? { waitingOnNames: mafiaWaitingOnNames } : {}),
     };
   }
@@ -1005,6 +1026,7 @@ export function sanitizePublicOverview(
       dressCode: event.dressCode,
       activeStageKey: event.activeStageKey,
       checkInOpen: event.checkInOpen,
+      maxSongsPerGuest: event.maxSongsPerGuest,
     },
     activeStage,
     checkedInCount: guests.filter((g) => Boolean(g.checkedInAt)).length,
@@ -1274,6 +1296,13 @@ export function sanitizeGuestDashboard(params: {
       mySubmissions,
       remainingQuota: Math.max(0, event.maxSongsPerGuest - activeSubmittedCount),
     },
+    missionProgress: (() => {
+      const checkedInGuests = allGuests.filter((g) => Boolean(g.checkedInAt));
+      return {
+        completed: checkedInGuests.filter((g) => g.missionCompleted).length,
+        total: checkedInGuests.length,
+      };
+    })(),
     syncedAt: new Date().toISOString(),
   };
 }

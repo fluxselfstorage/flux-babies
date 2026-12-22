@@ -108,7 +108,7 @@ export function GamesRunnerPanel({
       <section className={`${CARD_CLS} divide-y divide-neutral-100 py-3`}>
         <ToggleSwitch
           label="Auto-Pilot Mode"
-          description="Auto-reveal when everyone votes or after 35s, then auto-advance rounds."
+          description="Auto-reveals when everyone votes or timer ends; talking games wait for Ready for Next Round."
           checked={defaultAutoPilot}
           disabled={busy}
           onChange={setDefaultAutoPilot}
@@ -258,7 +258,7 @@ export function GamesRunnerPanel({
               <div className="rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5">
                 <ToggleSwitch
                   label="Auto-Pilot Active"
-                  description="Auto-reveals when everyone locks in or after 35s, then moves to next round after 12s."
+                  description="Auto-reveals when everyone locks in or timer ends; talking games wait for Ready for Next Round."
                   checked={Boolean(activeSession.roundState.autoPilot)}
                   disabled={busy}
                   onChange={(next) =>
@@ -345,11 +345,13 @@ export function GamesRunnerPanel({
                       ? `${activeSession.roundState.trackTitle} — ${activeSession.roundState.trackArtist}`
                       : "No approved songs in playlist yet."
                     : activeGame.slug === "impostor"
-                    ? `Secret word: ${
-                        activeSession.roundState.impostorTopic ||
-                        currentPrompt?.text ||
-                        "Ready"
-                      }`
+                    ? activeSession.roundState.isRevealed
+                      ? `Secret word: ${
+                          activeSession.roundState.impostorTopic ||
+                          currentPrompt?.text ||
+                          "Ready"
+                        }`
+                      : "Secret word hidden until reveal (no host spoilers)"
                     : activeGame.slug === "charades"
                     ? "Secret Charades prompt hidden so everyone can play!"
                     : activeSession.roundState.customPromptText ||

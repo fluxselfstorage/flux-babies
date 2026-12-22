@@ -1665,6 +1665,18 @@ export class DemoFileRepository implements EventRepository {
     persistState(state);
   }
 
+  async getApprovedSpotifySyncPayload(): Promise<{
+    playlistUrl: string;
+    trackIds: string[];
+  }> {
+    const state = loadState();
+    const trackIds = state.songs
+      .filter((s) => s.status === "approved")
+      .map((s) => s.spotifyTrackId || parseSpotifyTrackId(s.spotifyUrl) || "")
+      .filter((id): id is string => Boolean(id));
+    return { playlistUrl: state.event.spotifyPlaylistUrl, trackIds };
+  }
+
   async createParkQuote(
     guestId: string,
     quoteText: string,
@@ -2151,7 +2163,7 @@ export class DemoFileRepository implements EventRepository {
     if (input.phase === "charades" && game.slug === "charades") {
       if (
         !session.roundState.charades?.turnEndsAt ||
-        Date.now() + 500 < Date.parse(session.roundState.charades.turnEndsAt)
+        Date.now() + 1500 < Date.parse(session.roundState.charades.turnEndsAt)
       ) {
         return { ok: true, noop: true };
       }
@@ -2186,7 +2198,7 @@ export class DemoFileRepository implements EventRepository {
       const endsMs = session.roundState.roundEndsAt
         ? Date.parse(session.roundState.roundEndsAt)
         : NaN;
-      if (!Number.isNaN(endsMs) && Date.now() + 500 < endsMs) {
+      if (!Number.isNaN(endsMs) && Date.now() + 1500 < endsMs) {
         return { ok: false, error: "Last-Shot timer is still active.", status: 409 };
       }
       const res = resolveImpostorLastShotPhase({
@@ -2211,7 +2223,7 @@ export class DemoFileRepository implements EventRepository {
           gameSlug: game.slug,
           roundState: session.roundState,
           guests: state.guests,
-          nowMs: Date.now() + 500,
+          nowMs: Date.now() + 1500,
         })
       ) {
         return { ok: false, error: "Voting round is still active.", status: 409 };

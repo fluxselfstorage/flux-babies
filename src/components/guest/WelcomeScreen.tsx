@@ -8,18 +8,17 @@ import type { InvitePreviewDTO, PublicEventOverviewDTO } from "@/lib/types";
 import { CountdownCard } from "@/components/guest/CountdownCard";
 import { CrackOpenInvite } from "@/components/guest/CrackOpenInvite";
 
-const INSIDE_STEPS = [
-  "RSVP & drop 1 secret fun fact",
-  "Add 3 secret Spotify songs",
-  "Unlock your mission, teams & games on Dec 23",
-];
-
 export function WelcomeScreen({
   initialOverview,
 }: {
   initialOverview: PublicEventOverviewDTO;
 }) {
   const router = useRouter();
+  const insideSteps = [
+    "RSVP & drop 1 secret fun fact",
+    `Add up to ${initialOverview.event.maxSongsPerGuest} secret Spotify songs`,
+    "Unlock your mission, teams & games on Dec 23",
+  ];
   const [sheetOpen, setSheetOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedGuestId, setSelectedGuestId] = useState("");
@@ -171,7 +170,7 @@ export function WelcomeScreen({
               What&apos;s inside
             </p>
             <ol className="space-y-2">
-              {INSIDE_STEPS.map((line, idx) => (
+              {insideSteps.map((line, idx) => (
                 <li
                   key={line}
                   className="flex items-center gap-3 text-sm text-[#111827]"

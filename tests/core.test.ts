@@ -21,6 +21,7 @@ import {
   buildLeaderboardDTO,
   lookupInvitePreview,
   sanitizeGuestDashboard,
+  sanitizePublicOverview,
   toGuestAdminDTO,
 } from "../src/lib/data/dto";
 import { createDemoSeedState } from "../src/lib/data/demo-seed";
@@ -1860,4 +1861,221 @@ test("Zero-repeat quote and track pickers cycle entire pool before repeating", (
     lastSongId = picked.songId;
   }
   assert.ok(pickWhoDroppedTrack(songs, lastSongId, [...seenSongs]));
+});
+
+test("Anti-self-vote bluffing bonus for Who Said It and Who Dropped This Track", () => {
+  // Author votes for themselves (must NOT earn +10 guesser pts); majority fools -> +10 undercover!
+  const wsiAwards = computeRoundScoreAwards({
+    gameSlug: "who_said_it",
+    gameName: "Who Said It?",
+    roundState: {
+      promptIndex: 0,
+      whoSaidItAuthorId: "author-1",
+      isRevealed: false,
+      responses: {
+        "author-1": "author-1", // self-vote attempt!
+        "g2": "g3",
+        "g3": "g4",
+        "g4": "author-1", // 1 of 3 others guessed right (< Math.ceil(3/2)=2)
+      },
+    },
+  });
+  assert.deepEqual(wsiAwards, [
+    { guestId: "g4", points: 10, note: "Who Said It? correct guess" },
+    { guestId: "author-1", points: 10, note: "Who Said It? kept it undercover" },
+  ]);
+
+  // Submitter votes for themselves while majority catches them -> NO bonus at all
+  const wdtCaught = computeRoundScoreAwards({
+    gameSlug: "who_dropped_track",
+    gameName: "Who Dropped This Track?",
+    roundState: {
+      promptIndex: 0,
+      trackSubmitterId: "dj-1",
+      isRevealed: false,
+      responses: {
+        "dj-1": "dj-1", // self-vote attempt!
+        "g2": "dj-1",
+        "g3": "dj-1",
+        "g4": "g2",
+      },
+    },
+  });
+  assert.deepEqual(wdtCaught, [
+    { guestId: "g2", points: 10, note: "Who Dropped This Track? correct guess" },
+    { guestId: "g3", points: 10, note: "Who Dropped This Track? correct guess" },
+  ]);
+});
+
+test("Mafia guards: no partner kill, no self-target except Doctor, Villager Instinct crown, and public overview maxSongsPerGuest", () => {
+  const seed = createDemoSeedState();
+  const guests = seed.guests.slice(0, 6).map((g, i) => ({
+    ...g,
+    displayName: `Player${i + 1} Demo`,
+    checkedInAt: new Date().toISOString(),
+    missionCompleted: i < 2,
+  }));
+  const [m1, m2, doc, det, v1, v2] = guests;
+  const roles = {
+    [m1.id]: "Mafia" as const,
+    [m2.id]: "Mafia" as const,
+    [doc.id]: "Doctor" as const,
+    [det.id]: "Detective" as const,
+    [v1.id]: "Villager" as const,
+    [v2.id]: "Villager" as const,
+  };
+  const mafiaGame = seed.games.find((g) => g.slug === "mafia")!;
+  const guestsById = new Map(guests.map((g) => [g.id, g]));
+
+  const nightBase = {
+    roundNumber: 1,
+    promptIndex: 0,
+    isRevealed: false,
+    responses: {},
+    rolesByGuestId: roles,
+    mafia: {
+      ...initMafiaState(guests, roles, 1_000_000),
+      phase: "night" as const,
+    },
+  };
+
+  // Mafia cannot kill their own partner
+  const partnerKill = submitMafiaAction({
+    roundState: nightBase,
+    guestId: m1.id,
+    choice: `mafia:target:${m2.id}`,
+    guests,
+  });
+  assert.equal(partnerKill.ok, false);
+
+  // Villager cannot self-target at Night
+  const villagerSelf = submitMafiaAction({
+    roundState: nightBase,
+    guestId: v1.id,
+    choice: `mafia:target:${v1.id}`,
+    guests,
+  });
+  assert.equal(villagerSelf.ok, false);
+
+  // Doctor CAN self-save at Night
+  const docSelf = submitMafiaAction({
+    roundState: nightBase,
+    guestId: doc.id,
+    choice: `mafia:target:${doc.id}`,
+    guests,
+  });
+  assert.equal(docSelf.ok, true);
+
+  // Day vote blocks self-target
+  const dayBase = {
+    ...nightBase,
+    mafia: { ...nightBase.mafia, phase: "day_vote" as const },
+  };
+  const daySelf = submitMafiaAction({
+    roundState: dayBase,
+    guestId: v1.id,
+    choice: `mafia:target:${v1.id}`,
+    guests,
+  });
+  assert.equal(daySelf.ok, false);
+
+  // Full Night resolution increments villagerInstinctHits for v1 targeting Mafia m1
+  const steps = [
+    [m1.id, v2.id],
+    [m2.id, v2.id],
+    [doc.id, v2.id],
+    [det.id, m1.id],
+    [v1.id, m1.id],
+    [v2.id, doc.id],
+  ] as const;
+  let cur = nightBase;
+  for (const [actor, target] of steps) {
+    const r = submitMafiaAction({
+      roundState: cur,
+      guestId: actor,
+      choice: `mafia:target:${target}`,
+      guests,
+    });
+    assert.equal(r.ok, true);
+    if (r.ok) cur = r.nextRoundState as typeof cur;
+  }
+  assert.equal(cur.mafia?.villagerInstinctHits?.[v1.id], 1);
+
+  // myMafiaPartnerIds exposed ONLY to Mafia
+  const m1Dto = sanitizeActiveGameDTO({
+    session: {
+      id: "s-m1",
+      eventId: seed.event.id,
+      gameId: mafiaGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: cur,
+      startedAt: "",
+      endedAt: null,
+    },
+    game: mafiaGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: m1.id,
+  });
+  assert.deepEqual(m1Dto?.mafiaState?.myMafiaPartnerIds, [m2.id]);
+  assert.equal(m1Dto?.mafiaState?.sharpestVillager, undefined);
+
+  const v1Dto = sanitizeActiveGameDTO({
+    session: {
+      id: "s-v1",
+      eventId: seed.event.id,
+      gameId: mafiaGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: cur,
+      startedAt: "",
+      endedAt: null,
+    },
+    game: mafiaGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: v1.id,
+  });
+  assert.equal(v1Dto?.mafiaState?.myMafiaPartnerIds, undefined);
+
+  // Game Over exposes sharpestVillager
+  const gameOverDto = sanitizeActiveGameDTO({
+    session: {
+      id: "s-go",
+      eventId: seed.event.id,
+      gameId: mafiaGame.id,
+      status: "active",
+      winnerSummary: "",
+      roundState: { ...cur, mafia: { ...cur.mafia, phase: "game_over", winner: "town" } },
+      startedAt: "",
+      endedAt: null,
+    },
+    game: mafiaGame,
+    includeSpicyPrompts: true,
+    guestsById,
+    currentGuestId: v1.id,
+  });
+  assert.deepEqual(gameOverDto?.mafiaState?.sharpestVillager, {
+    displayName: v1.displayName,
+    hits: 1,
+  });
+
+  // Public overview exposes maxSongsPerGuest; GuestDashboard exposes zero-spoiler missionProgress
+  const overview = sanitizePublicOverview("demo", seed.event, seed.stages, guests);
+  assert.equal(overview.event.maxSongsPerGuest, seed.event.maxSongsPerGuest);
+
+  const dash = sanitizeGuestDashboard({
+    mode: "demo",
+    event: seed.event,
+    stages: seed.stages,
+    currentGuest: v1,
+    allGuests: guests,
+    announcements: [],
+    teams: [],
+    pairingRounds: [],
+    surprises: [],
+    songs: [],
+  });
+  assert.deepEqual(dash.missionProgress, { completed: 2, total: 6 });
 });

@@ -217,6 +217,7 @@ function ActiveGameCard({
   const [pinned, setPinned] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const firedKeyRef = useRef<string | null>(null);
+  const advanceRetriesRef = useRef(0);
   const [optimisticVote, setOptimisticVote] = useState<{
     roundKey: string;
     serverChoice: string | null;
@@ -292,12 +293,13 @@ function ActiveGameCard({
   useEffect(() => {
     if (!shouldTick || remainingMs === null || remainingMs > 0) return;
     if (firedKeyRef.current === targetFireKey) return;
-    const jitterMs = 150 + Math.floor(Math.random() * 450);
+    const jitterMs = 40 + Math.floor(Math.random() * 160);
+    let retryTimer: number | undefined;
     const timer = window.setTimeout(async () => {
       if (firedKeyRef.current === targetFireKey) return;
       firedKeyRef.current = targetFireKey;
       try {
-        await fetch("/api/games/advance", {
+        const res = await fetch("/api/games/advance", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -306,12 +308,24 @@ function ActiveGameCard({
             phase: advancePhase,
           }),
         });
+        if (res.status === 409 && advanceRetriesRef.current < 4) {
+          advanceRetriesRef.current += 1;
+          retryTimer = window.setTimeout(() => {
+            firedKeyRef.current = null;
+            setNowMs(Date.now());
+          }, 650);
+          return;
+        }
+        advanceRetriesRef.current = 0;
         await onRefresh();
       } catch {
         firedKeyRef.current = null;
       }
     }, jitterMs);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
   }, [
     activeGame.roundNumber,
     activeGame.sessionId,
@@ -1117,7 +1131,9 @@ function ActiveGameCard({
               )
             ) : (
               <p className="text-xs text-white/75">
-                Check in at the park to get dealt a role.
+                {data.self.checkedInAt
+                  ? "You joined mid-match — sit back and watch until the next game!"
+                  : "Check in at the park to get dealt a role."}
               </p>
             )}
           </div>
@@ -1184,7 +1200,7 @@ function ActiveGameCard({
                         ? "Tap 1 player to save tonight."
                         : activeGame.mySecretRole === "Detective"
                         ? "Tap 1 player to investigate tonight."
-                        : "Tap who you suspect (decoy vote so nobody spots roles!)."}
+                        : "Tap your #1 suspect so Mafia can't spot who's awake — sharpest Villager gets crowned at Game Over!"}
                     </p>
                   </div>
                   {activeGame.mafiaState.partnerNightHint && (
@@ -1203,32 +1219,67 @@ function ActiveGameCard({
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         {data.attendees
-                          .filter(
-                            (p) =>
-                              activeGame.mafiaState?.aliveGuestIds.includes(
+                          .filter((p) => {
+                            if (
+                              !activeGame.mafiaState?.aliveGuestIds.includes(
                                 p.id
-                              ) &&
-                              ((activeGame.mySecretRole !== "Mafia" &&
-                                activeGame.mySecretRole !== "Detective") ||
-                                p.id !== data.self.id)
-                          )
-                          .map((person) => (
-                            <motion.button
-                              key={person.id}
-                              type="button"
-                              whileTap={{ scale: 0.96 }}
-                              disabled={submitting}
-                              onClick={() =>
-                                void submitChoice(
-                                  `mafia:target:${person.id}`,
-                                  true
+                              )
+                            ) {
+                              return false;
+                            }
+                            if (
+                              activeGame.mySecretRole === "Mafia" &&
+                              activeGame.mafiaState?.myMafiaPartnerIds?.includes(
+                                p.id
+                              )
+                            ) {
+                              return false;
+                            }
+                            if (
+                              activeGame.mySecretRole !== "Doctor" &&
+                              p.id === data.self.id
+                            ) {
+                              return false;
+                            }
+                            return true;
+                          })
+                          .map((person) => {
+                            const isSelf = person.id === data.self.id;
+                            const alreadyChecked =
+                              activeGame.mySecretRole === "Detective" &&
+                              Boolean(
+                                activeGame.mafiaState?.myDetectiveClues.some(
+                                  (c) => c.targetGuestId === person.id
                                 )
-                              }
-                              className="min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] hover:border-[#0E2A1F]/40 text-left truncate cursor-pointer"
-                            >
-                              {person.displayName}
-                            </motion.button>
-                          ))}
+                              );
+                            return (
+                              <motion.button
+                                key={person.id}
+                                type="button"
+                                whileTap={{ scale: 0.96 }}
+                                disabled={submitting}
+                                onClick={() =>
+                                  void submitChoice(
+                                    `mafia:target:${person.id}`,
+                                    true
+                                  )
+                                }
+                                className="min-h-11 rounded-xl px-3 py-2 text-xs font-semibold border bg-[#F7F5F0] text-[#111827] border-[#E7E3DA] hover:border-[#0E2A1F]/40 text-left flex items-center justify-between gap-1.5 cursor-pointer"
+                              >
+                                <span className="truncate">
+                                  {isSelf &&
+                                  activeGame.mySecretRole === "Doctor"
+                                    ? `${person.displayName} (Self-Save)`
+                                    : person.displayName}
+                                </span>
+                                {alreadyChecked && (
+                                  <span className="shrink-0 text-[10px] font-semibold text-indigo-700">
+                                    Checked ✓
+                                  </span>
+                                )}
+                              </motion.button>
+                            );
+                          })}
                       </div>
                     ))}
                 </div>
@@ -1296,6 +1347,17 @@ function ActiveGameCard({
                     Points automatically awarded (+25 survivors / +20 team /
                     bonuses)!
                   </p>
+                  {activeGame.mafiaState.sharpestVillager && (
+                    <p className="rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-amber-300">
+                      Sharpest Villager Instinct:{" "}
+                      {activeGame.mafiaState.sharpestVillager.displayName} (
+                      {activeGame.mafiaState.sharpestVillager.hits} Mafia hit
+                      {activeGame.mafiaState.sharpestVillager.hits === 1
+                        ? ""
+                        : "s"}
+                      )
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1356,6 +1418,12 @@ function ActiveGameCard({
       {/* 5. Zero-Host Charades */}
       {isCharadesZeroHost && activeGame.charadesState && (
         <div className="space-y-3">
+          {data.revealedTeams.length === 0 && (
+            <p className="rounded-lg bg-[#F7F5F0] border border-[#E7E3DA] px-3 py-1.5 text-[11px] text-[#6B7280] text-center">
+              Playing solo — reveal permanent Teams in Host for Team vs Team
+              scoring!
+            </p>
+          )}
           {activeGame.charadesState.status === "picking_actor" && (
             <div className="rounded-2xl bg-[#FBF7EE] border border-amber-200 p-4 text-center space-y-3">
               <p className="text-xs font-semibold text-amber-800">
@@ -1473,6 +1541,12 @@ function ActiveGameCard({
       {/* 6. Zero-Host Trivia (A/B/C/D Permanent Team Mode) */}
       {game.slug === "lagos_trivia" && activeGame.currentPrompt && (
         <div className="space-y-3">
+          {data.revealedTeams.length === 0 && (
+            <p className="rounded-lg bg-[#F7F5F0] border border-[#E7E3DA] px-3 py-1.5 text-[11px] text-[#6B7280] text-center">
+              Playing solo — reveal permanent Teams in Host for Team vs Team
+              scoring!
+            </p>
+          )}
           <div className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-1">
             <p className="text-xs font-medium text-emerald-300">
               Question {activeGame.promptIndex + 1} of{" "}
@@ -1620,7 +1694,9 @@ function ActiveGameCard({
             <div className="pt-1 flex justify-center">
               <span className="inline-flex items-center gap-2 rounded-full bg-[#F7F5F0] border border-[#E7E3DA] px-4 py-2 text-xs font-medium text-[#4B5563] tabular-nums">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Next round in {Math.max(1, Math.ceil(remainingMs / 1000))}s...
+                {remainingMs <= 0
+                  ? "Moving on..."
+                  : `Next round in ${Math.max(1, Math.ceil(remainingMs / 1000))}s...`}
               </span>
             </div>
           )
@@ -1798,6 +1874,19 @@ export function GamesTab({
       {data.polls.map((poll) => (
         <LivePollCard key={poll.id} poll={poll} onRefresh={onRefresh} />
       ))}
+
+      {data.event.activeStageKey !== "before_arrival" &&
+        data.missionProgress &&
+        data.missionProgress.total > 0 && (
+          <div className="rounded-xl bg-white border border-[#E7E3DA] px-3.5 py-2 flex items-center justify-between text-xs">
+            <span className="font-medium text-[#4B5563]">
+              Secret Missions Completed
+            </span>
+            <span className="font-mono font-bold text-[#0E2A1F] tabular-nums">
+              {data.missionProgress.completed} / {data.missionProgress.total}
+            </span>
+          </div>
+        )}
 
       <SecretMissionCard
         nickname={data.self.nickname}

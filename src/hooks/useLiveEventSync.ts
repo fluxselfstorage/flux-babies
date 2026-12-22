@@ -12,7 +12,7 @@ interface UseLiveEventSyncOptions<T> {
   onUnauthorized?: () => void;
 }
 
-const REALTIME_DEBOUNCE_MS = 160;
+const REALTIME_DEBOUNCE_MS = 80;
 
 export function useLiveEventSync<T>({
   endpoint,

@@ -600,30 +600,37 @@ export function GuestsQrPanel({
               />
             </div>
 
-            <div>
-              <label htmlFor="edit-guest-nickname" className={LABEL_CLS}>
-                Nickname / Alias
-              </label>
-              <input
-                id="edit-guest-nickname"
-                value={editNickname}
-                onChange={(e) => setEditNickname(e.target.value)}
-                className={INPUT_CLS}
-              />
-            </div>
+            <details className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-3">
+              <summary className="text-xs font-semibold text-neutral-700 cursor-pointer select-none">
+                Edit Secret Mission &amp; Alias (Spoilers!)
+              </summary>
+              <div className="space-y-3 pt-3">
+                <div>
+                  <label htmlFor="edit-guest-nickname" className={LABEL_CLS}>
+                    Nickname / Alias
+                  </label>
+                  <input
+                    id="edit-guest-nickname"
+                    value={editNickname}
+                    onChange={(e) => setEditNickname(e.target.value)}
+                    className={INPUT_CLS}
+                  />
+                </div>
 
-            <div>
-              <label htmlFor="edit-guest-mission" className={LABEL_CLS}>
-                Secret Mission
-              </label>
-              <textarea
-                id="edit-guest-mission"
-                rows={2}
-                value={editMission}
-                onChange={(e) => setEditMission(e.target.value)}
-                className={TEXTAREA_CLS}
-              />
-            </div>
+                <div>
+                  <label htmlFor="edit-guest-mission" className={LABEL_CLS}>
+                    Secret Mission
+                  </label>
+                  <textarea
+                    id="edit-guest-mission"
+                    rows={2}
+                    value={editMission}
+                    onChange={(e) => setEditMission(e.target.value)}
+                    className={TEXTAREA_CLS}
+                  />
+                </div>
+              </div>
+            </details>
 
             <div className="grid grid-cols-2 gap-3">
               <div>

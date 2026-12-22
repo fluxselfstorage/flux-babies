@@ -331,6 +331,27 @@ export function GuestDashboard({
             </div>
           </div>
         )}
+
+        {/* Pulsing Live-Game Bar Across All Non-Games Tabs */}
+        {data.activeGame && tab !== "games" && (
+          <div className="mx-auto max-w-[430px] px-4 pb-2">
+            <button
+              type="button"
+              onClick={() => setTab("games")}
+              className="w-full rounded-xl bg-[#0E2A1F] text-white px-3.5 py-2 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer shadow-xs"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span className="truncate">
+                  {data.activeGame.game.name} is LIVE
+                </span>
+              </span>
+              <span className="shrink-0 text-emerald-300 font-bold">
+                Tap to join →
+              </span>
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
@@ -527,9 +548,14 @@ export function GuestDashboard({
                         </p>
                         <p className="text-xs font-medium text-[#6B7280] mt-0.5 truncate">
                           {!data.self.missionsUnlocked
-                            ? "Dec 23"
+                            ? data.event.activeStageKey !== "before_arrival" &&
+                              data.missionProgress?.total
+                              ? `${data.missionProgress.completed}/${data.missionProgress.total} done`
+                              : "Dec 23"
                             : data.self.missionCompleted
                             ? "Completed"
+                            : data.missionProgress?.total
+                            ? `${data.missionProgress.completed}/${data.missionProgress.total} done`
                             : "Tap to view"}
                         </p>
                       </div>
@@ -690,7 +716,7 @@ export function GuestDashboard({
               />
             )}
 
-            {tab === "people" && <PeopleTab data={data} />}
+            {tab === "people" && <PeopleTab data={data} onRefresh={refresh} />}
 
             {tab === "playlist" && (
               <PlaylistTab data={data} onRefresh={refresh} />
@@ -1177,7 +1203,15 @@ export function GuestDashboard({
                     className="absolute inset-x-1.5 inset-y-0.5 rounded-xl bg-emerald-50/90 border border-emerald-200/60 -z-10"
                   />
                 )}
-                <Icon className="h-[18px] w-[18px]" />
+                <span className="relative">
+                  <Icon className="h-[18px] w-[18px]" />
+                  {item.key === "games" && data.activeGame && (
+                    <span
+                      aria-label="Game is live"
+                      className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-[#FFFEFA] animate-pulse"
+                    />
+                  )}
+                </span>
                 <span>{item.label}</span>
               </motion.button>
             );
