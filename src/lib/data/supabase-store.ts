@@ -63,6 +63,8 @@ import {
 } from "@/lib/data/dto";
 import {
   CURATED_GAMES_LIBRARY,
+  CURATED_NICKNAMES,
+  CURATED_SECRET_MISSIONS,
   DEFAULT_AWARDS_LIBRARY,
   isLegacySeededGame,
 } from "@/lib/data/games-library";
@@ -420,6 +422,8 @@ function mapGameSession(row: any): GameSessionRecord {
         : undefined,
       usedQuotes: Array.isArray(rs.usedQuotes) ? rs.usedQuotes : undefined,
       usedSongIds: Array.isArray(rs.usedSongIds) ? rs.usedSongIds : undefined,
+      stateVersion:
+        typeof rs.stateVersion === "number" ? rs.stateVersion : undefined,
     },
     startedAt: row.started_at ?? null,
     endedAt: row.ended_at ?? null,
@@ -929,8 +933,35 @@ export class SupabaseRepository implements EventRepository {
     const roundsRaw = (roundsRes.data ?? []).map(mapPairingRound);
     const pairingMembersRaw = (pmRes.data ?? []).map(mapPairingMember);
     const assignmentHistory = (histRes.data ?? []).map(mapHistory);
-    const missionPool = (mpRes.data ?? []).map(mapPoolItem);
-    const nicknamePool = (npRes.data ?? []).map(mapPoolItem);
+    let missionPool = (mpRes.data ?? []).map(mapPoolItem);
+    if (missionPool.length === 0) {
+      const { data: seededMissions } = await this.db
+        .from("mission_pool")
+        .insert(
+          CURATED_SECRET_MISSIONS.map((text) => ({
+            event_id: event.id,
+            text,
+            is_active: true,
+          }))
+        )
+        .select("*");
+      missionPool = (seededMissions ?? []).map(mapPoolItem);
+    }
+
+    let nicknamePool = (npRes.data ?? []).map(mapPoolItem);
+    if (nicknamePool.length === 0) {
+      const { data: seededNicknames } = await this.db
+        .from("nickname_pool")
+        .insert(
+          CURATED_NICKNAMES.map((text) => ({
+            event_id: event.id,
+            text,
+            is_active: true,
+          }))
+        )
+        .select("*");
+      nicknamePool = (seededNicknames ?? []).map(mapPoolItem);
+    }
     const surprises = (surpRes.data ?? []).map(mapSurprise);
     const songs = (songsRes.data ?? []).map(mapSong);
     const songVotes = (votesRes.data ?? []).map(mapSongVote);
@@ -1140,11 +1171,13 @@ export class SupabaseRepository implements EventRepository {
     inviteCode: string
   ): Promise<{ guest: GuestRecord; event: EventConfig } | null> {
     const event = await this.getPrimaryEvent();
+    const clean = inviteCode.trim().toUpperCase();
+    if (!/^[A-Z0-9-]+$/.test(clean)) return null;
     const { data } = await this.db
       .from("event_guests")
       .select("*")
       .eq("event_id", event.id)
-      .ilike("invite_code", inviteCode.trim())
+      .eq("invite_code", clean)
       .maybeSingle();
     if (!data) return null;
     return { guest: mapGuest(data), event };
@@ -1280,11 +1313,13 @@ export class SupabaseRepository implements EventRepository {
         guest.nickname ||
         guest.nicknameDraft ||
         (npRes.data ?? []).find((p) => !usedNicks.has(p.text))?.text ||
+        CURATED_NICKNAMES.find((n) => !usedNicks.has(n)) ||
         "Flux Baby VIP";
       const secretMission =
         guest.secretMission ||
         guest.secretMissionDraft ||
         (mpRes.data ?? []).find((p) => !usedMissions.has(p.text))?.text ||
+        CURATED_SECRET_MISSIONS.find((m) => !usedMissions.has(m)) ||
         "Introduce yourself to someone new today.";
 
       const checkedInAt = new Date().toISOString();
@@ -1669,6 +1704,7 @@ export class SupabaseRepository implements EventRepository {
       .select("*")
       .single();
     if (error || !data) throw new Error("Failed to create announcement");
+    await this.bumpSyncVersion(event.id);
     await this.logActivity(event.id, "admin", adminName, "announcement_posted", {
       title: input.title.trim(),
     });
@@ -1686,6 +1722,7 @@ export class SupabaseRepository implements EventRepository {
       .from("announcements")
       .update({ is_pinned: !data.is_pinned })
       .eq("id", id);
+    await this.bumpSyncVersion(data.event_id);
     await this.logActivity(
       data.event_id,
       "admin",
@@ -1698,6 +1735,7 @@ export class SupabaseRepository implements EventRepository {
   async deleteAnnouncement(adminName: string, id: string): Promise<void> {
     const event = await this.getPrimaryEvent();
     await this.db.from("announcements").delete().eq("id", id);
+    await this.bumpSyncVersion(event.id);
     await this.logActivity(event.id, "admin", adminName, "announcement_deleted", {
       id,
     });
@@ -1915,6 +1953,58 @@ export class SupabaseRepository implements EventRepository {
         .eq("guest_id", sourceGuestId);
     }
 
+    // Preserve game_scores, pairing_members, poll votes, and award_votes before deleting source
+    await this.db
+      .from("game_scores")
+      .update({ guest_id: targetGuestId })
+      .eq("guest_id", sourceGuestId);
+
+    const [{ data: srcPairs }, { data: tgtPairs }] = await Promise.all([
+      this.db.from("pairing_members").select("*").eq("guest_id", sourceGuestId),
+      this.db.from("pairing_members").select("*").eq("guest_id", targetGuestId),
+    ]);
+    const tgtRoundIds = new Set((tgtPairs ?? []).map((p) => p.round_id));
+    for (const pm of srcPairs ?? []) {
+      if (!tgtRoundIds.has(pm.round_id)) {
+        await this.db
+          .from("pairing_members")
+          .update({ guest_id: targetGuestId })
+          .eq("id", pm.id);
+      }
+    }
+
+    const [{ data: srcPollVotes }, { data: tgtPollVotes }] = await Promise.all([
+      this.db.from("votes").select("*").eq("guest_id", sourceGuestId),
+      this.db.from("votes").select("*").eq("guest_id", targetGuestId),
+    ]);
+    const tgtPollIds = new Set((tgtPollVotes ?? []).map((v) => v.poll_id));
+    for (const pv of srcPollVotes ?? []) {
+      if (!tgtPollIds.has(pv.poll_id)) {
+        await this.db
+          .from("votes")
+          .update({ guest_id: targetGuestId })
+          .eq("id", pv.id);
+      }
+    }
+
+    const [{ data: srcAwardCast }, { data: tgtAwardCast }] = await Promise.all([
+      this.db.from("award_votes").select("*").eq("voter_guest_id", sourceGuestId),
+      this.db.from("award_votes").select("*").eq("voter_guest_id", targetGuestId),
+    ]);
+    const tgtCastAwardIds = new Set((tgtAwardCast ?? []).map((v) => v.award_id));
+    for (const av of srcAwardCast ?? []) {
+      if (!tgtCastAwardIds.has(av.award_id)) {
+        await this.db
+          .from("award_votes")
+          .update({ voter_guest_id: targetGuestId })
+          .eq("id", av.id);
+      }
+    }
+    await this.db
+      .from("award_votes")
+      .update({ nominee_guest_id: targetGuestId })
+      .eq("nominee_guest_id", sourceGuestId);
+
     const { data: updatedTarget } = await this.db
       .from("event_guests")
       .update({
@@ -1922,6 +2012,11 @@ export class SupabaseRepository implements EventRepository {
         dietary_note: target.dietaryNote || source.dietaryNote,
         fun_fact: target.funFact || source.funFact,
         checked_in_at: checkedInAt,
+        nickname: target.nickname || source.nickname,
+        nickname_draft: target.nicknameDraft || source.nicknameDraft,
+        secret_mission: target.secretMission || source.secretMission,
+        secret_mission_draft: target.secretMissionDraft || source.secretMissionDraft,
+        mission_completed: target.missionCompleted || source.missionCompleted,
         contribution_status: nextContribStatus,
         contribution_amount: Math.max(
           target.contributionAmount,
@@ -2297,6 +2392,7 @@ export class SupabaseRepository implements EventRepository {
       const table = input.pool === "mission" ? "mission_pool" : "nickname_pool";
       await this.db.from(table).delete().eq("id", input.itemId);
     }
+    await this.bumpSyncVersion(eventId);
   }
 
   async createSurprise(
@@ -2392,12 +2488,14 @@ export class SupabaseRepository implements EventRepository {
       .eq("id", surpriseId)
       .select("*")
       .single();
+    await this.bumpSyncVersion(bundle.event.id);
     return mapSurprise(updated);
   }
 
   async deleteSurprise(adminName: string, surpriseId: string): Promise<void> {
     const event = await this.getPrimaryEvent();
     await this.db.from("surprises").delete().eq("id", surpriseId);
+    await this.bumpSyncVersion(event.id);
     await this.logActivity(event.id, "admin", adminName, "surprise_deleted", {
       surpriseId,
     });
@@ -2418,6 +2516,7 @@ export class SupabaseRepository implements EventRepository {
       .from("song_submissions")
       .update({ status })
       .eq("id", songId);
+    await this.bumpSyncVersion(data.event_id);
     await this.logActivity(data.event_id, "admin", adminName, "song_moderated", {
       title: data.title,
       status,
@@ -3071,12 +3170,14 @@ export class SupabaseRepository implements EventRepository {
         guests: bundle.guests,
       });
       if (!mRes.changed) return { ok: true, noop: true };
+      const won = await this.casUpdateRoundState(
+        session.id,
+        session.roundState,
+        mRes.nextRoundState
+      );
+      if (!won) return { ok: true, noop: true };
       await Promise.all([
         insertAwards(mRes.scoreAwards),
-        this.db
-          .from("game_sessions")
-          .update({ round_state: mRes.nextRoundState })
-          .eq("id", session.id),
         this.bumpSyncVersion(eventId),
       ]);
       return { ok: true, actionTaken: "advanced" };
@@ -3101,13 +3202,13 @@ export class SupabaseRepository implements EventRepository {
         fromTimerAdvance: true,
       });
       if (!cRes.ok) return { ok: true, noop: true };
-      await Promise.all([
-        this.db
-          .from("game_sessions")
-          .update({ round_state: cRes.nextRoundState })
-          .eq("id", session.id),
-        this.bumpSyncVersion(eventId),
-      ]);
+      const won = await this.casUpdateRoundState(
+        session.id,
+        session.roundState,
+        cRes.nextRoundState
+      );
+      if (!won) return { ok: true, noop: true };
+      await this.bumpSyncVersion(eventId);
       return { ok: true, actionTaken: "revealed" };
     }
 
@@ -3124,12 +3225,14 @@ export class SupabaseRepository implements EventRepository {
         roundState: session.roundState,
         teams: revealedTeams,
       });
+      const won = await this.casUpdateRoundState(
+        session.id,
+        session.roundState,
+        fin.nextRoundState
+      );
+      if (!won) return { ok: true, noop: true };
       await Promise.all([
         insertAwards(fin.scoreAwards),
-        this.db
-          .from("game_sessions")
-          .update({ round_state: fin.nextRoundState })
-          .eq("id", session.id),
         this.bumpSyncVersion(eventId),
       ]);
       return { ok: true, actionTaken: "revealed" };
@@ -3157,12 +3260,14 @@ export class SupabaseRepository implements EventRepository {
         gameName: game.name,
         roundState: session.roundState,
       });
+      const won = await this.casUpdateRoundState(
+        session.id,
+        session.roundState,
+        res.nextRoundState
+      );
+      if (!won) return { ok: true, noop: true };
       await Promise.all([
         insertAwards(res.scoreAwards),
-        this.db
-          .from("game_sessions")
-          .update({ round_state: res.nextRoundState })
-          .eq("id", session.id),
         this.bumpSyncVersion(eventId),
       ]);
       return { ok: true, actionTaken: "revealed" };
@@ -3187,13 +3292,14 @@ export class SupabaseRepository implements EventRepository {
       }
 
       let nextRoundState = session.roundState;
+      let awardsToInsert: Array<{ guestId?: string | null; teamId?: string | null; points: number; note: string }> = [];
       if (game.slug === "impostor") {
         const res = resolveImpostorVotePhase({
           gameName: game.name,
           roundState: session.roundState,
         });
         nextRoundState = res.nextRoundState;
-        await insertAwards(res.scoreAwards);
+        awardsToInsert = res.scoreAwards;
       } else if (game.slug === "lagos_trivia") {
         const revealedTeams = bundle.teams.filter((t) => t.isRevealed);
         const awards = computeTriviaAwards({
@@ -3222,7 +3328,7 @@ export class SupabaseRepository implements EventRepository {
               ).toISOString()
             : null,
         };
-        await insertAwards(awards);
+        awardsToInsert = awards;
       } else {
         const res = applyRoundReveal({
           gameSlug: game.slug,
@@ -3231,14 +3337,17 @@ export class SupabaseRepository implements EventRepository {
           autoAwardPoints: true,
         });
         nextRoundState = res.nextRoundState;
-        await insertAwards(res.scoreAwards);
+        awardsToInsert = res.scoreAwards;
       }
 
+      const won = await this.casUpdateRoundState(
+        session.id,
+        session.roundState,
+        nextRoundState
+      );
+      if (!won) return { ok: true, noop: true };
       await Promise.all([
-        this.db
-          .from("game_sessions")
-          .update({ round_state: nextRoundState })
-          .eq("id", session.id),
+        insertAwards(awardsToInsert),
         this.bumpSyncVersion(eventId),
       ]);
       void this.logActivity(
@@ -3285,13 +3394,13 @@ export class SupabaseRepository implements EventRepository {
       delta: 1,
     });
 
-    await Promise.all([
-      this.db
-        .from("game_sessions")
-        .update({ round_state: nextState })
-        .eq("id", session.id),
-      this.bumpSyncVersion(eventId),
-    ]);
+    const won = await this.casUpdateRoundState(
+      session.id,
+      session.roundState,
+      nextState
+    );
+    if (!won) return { ok: true, noop: true };
+    await this.bumpSyncVersion(eventId);
     void this.logActivity(
       eventId,
       "guest",
@@ -3420,9 +3529,15 @@ export class SupabaseRepository implements EventRepository {
         game.slug === "who_said_it"
           ? pickWhoSaidItFact(guests, undefined, game.prompts)
           : null;
+      const checkedInIds = new Set(checkedIn.map((g) => g.id));
       const wdt =
         game.slug === "who_dropped_track"
-          ? pickWhoDroppedTrack(songs)
+          ? pickWhoDroppedTrack(
+              songs,
+              undefined,
+              undefined,
+              checkedInIds.size > 0 ? checkedInIds : undefined
+            )
           : null;
       const roles =
         game.slug === "mafia" ? dealMafiaRoles(guests) : undefined;
@@ -3589,46 +3704,66 @@ export class SupabaseRepository implements EventRepository {
         const revealedTeams = (
           await this.loadTeamsForEvent(eventId, bundle.guests)
         ).filter((t) => t.isRevealed);
-        const visiblePrompts = game.prompts.filter(
-          (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
-        );
-        const ans =
-          input.correctChoice ??
-          visiblePrompts[
-            session.roundState.promptIndex % Math.max(1, visiblePrompts.length)
-          ]?.answer;
-        const awards = input.autoAwardPoints
-          ? computeTriviaAwards({
-              game,
-              roundState: session.roundState,
-              teams: revealedTeams,
-              includeSpicyPrompts: bundle.event.includeSpicyPrompts,
-            })
-          : [];
-        nextState = {
-          ...session.roundState,
-          isRevealed: true,
-          correctChoice: ans,
-          pointsAwarded:
-            Boolean(session.roundState.pointsAwarded) || awards.length > 0,
-          roundEndsAt: null,
-          autoAdvanceAt: session.roundState.autoPilot
-            ? new Date(
-                Date.now() + getRevealPauseSeconds(game.slug) * 1000
-              ).toISOString()
-            : null,
-        };
-        if (awards.length > 0) {
-          await this.db.from("game_scores").insert(
-            awards.map((a) => ({
-              event_id: eventId,
-              session_id: session.id,
-              team_id: a.teamId ?? null,
-              guest_id: a.guestId ?? null,
-              points: a.points,
-              note: a.note,
-            }))
+        if (session.roundState.trivia?.status !== undefined) {
+          const fin = finalizeTriviaRace({
+            roundState: session.roundState,
+            teams: revealedTeams,
+          });
+          nextState = fin.nextRoundState;
+          if (fin.scoreAwards.length > 0) {
+            await this.db.from("game_scores").insert(
+              fin.scoreAwards.map((a) => ({
+                event_id: eventId,
+                session_id: session.id,
+                team_id: a.teamId ?? null,
+                guest_id: a.guestId ?? null,
+                points: a.points,
+                note: a.note,
+              }))
+            );
+          }
+        } else {
+          const visiblePrompts = game.prompts.filter(
+            (p) => bundle.event.includeSpicyPrompts || p.tag !== "spicy"
           );
+          const ans =
+            input.correctChoice ??
+            visiblePrompts[
+              session.roundState.promptIndex % Math.max(1, visiblePrompts.length)
+            ]?.answer;
+          const awards = input.autoAwardPoints
+            ? computeTriviaAwards({
+                game,
+                roundState: session.roundState,
+                teams: revealedTeams,
+                includeSpicyPrompts: bundle.event.includeSpicyPrompts,
+              })
+            : [];
+          nextState = {
+            ...session.roundState,
+            isRevealed: true,
+            correctChoice: ans,
+            pointsAwarded:
+              Boolean(session.roundState.pointsAwarded) || awards.length > 0,
+            roundEndsAt: null,
+            autoAdvanceAt: session.roundState.autoPilot
+              ? new Date(
+                  Date.now() + getRevealPauseSeconds(game.slug) * 1000
+                ).toISOString()
+              : null,
+          };
+          if (awards.length > 0) {
+            await this.db.from("game_scores").insert(
+              awards.map((a) => ({
+                event_id: eventId,
+                session_id: session.id,
+                team_id: a.teamId ?? null,
+                guest_id: a.guestId ?? null,
+                points: a.points,
+                note: a.note,
+              }))
+            );
+          }
         }
       } else {
         const { nextRoundState, scoreAwards } = applyRoundReveal({
@@ -3685,8 +3820,13 @@ export class SupabaseRepository implements EventRepository {
         await this.logActivity(eventId, "admin", adminName, "impostors_dealt");
       } else {
         const newRoles = dealMafiaRoles(bundle.guests);
+        nextState.roundNumber = (session.roundState.roundNumber ?? 1) + 1;
         nextState.rolesByGuestId = newRoles;
         nextState.mafia = initMafiaState(bundle.guests, newRoles);
+        nextState.responses = {};
+        nextState.nextRoundReadyIds = [];
+        nextState.isRevealed = false;
+        nextState.pointsAwarded = false;
         await this.logActivity(eventId, "admin", adminName, "mafia_roles_dealt");
       }
     } else if (input.action === "set_autopilot") {

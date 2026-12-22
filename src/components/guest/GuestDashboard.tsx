@@ -887,8 +887,15 @@ export function GuestDashboard({
                   </div>
                 </div>
 
-                {/* Recap */}
-                <TimeCapsuleRecap data={data} />
+                {/* Recap (shown once awards/closing begins or points/quotes exist) */}
+                {(data.event.activeStageKey === "awards" ||
+                  data.event.activeStageKey === "closing" ||
+                  (data.event.activeStageKey !== "before_arrival" &&
+                    (data.leaderboard.teams.some((t) => t.points > 0) ||
+                      data.leaderboard.individuals.some((p) => p.points > 0) ||
+                      data.parkQuotes.length > 0))) && (
+                  <TimeCapsuleRecap data={data} />
+                )}
 
                 <button
                   type="button"

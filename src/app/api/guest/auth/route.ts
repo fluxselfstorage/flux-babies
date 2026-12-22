@@ -11,7 +11,11 @@ import { getRepository } from "@/lib/data";
 
 const authSchema = z.union([
   z.object({
-    inviteCode: z.string().min(3).max(32),
+    inviteCode: z
+      .string()
+      .min(3)
+      .max(32)
+      .regex(/^[A-Za-z0-9-]+$/, "Invalid invite code format."),
   }),
   z.object({
     guestId: z.string().min(1).max(64),
@@ -38,7 +42,7 @@ export async function POST(req: Request) {
   const ip = getClientIp(req);
   const key =
     "inviteCode" in parsed.data
-      ? `guest:code:${ip}:${parsed.data.inviteCode.trim().toUpperCase()}`
+      ? `guest:code:${ip}`
       : `guest:pin:${ip}:${parsed.data.guestId}`;
 
   const limit = checkRateLimit(key);

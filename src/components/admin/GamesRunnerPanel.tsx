@@ -59,6 +59,30 @@ export function GamesRunnerPanel({
   const isVotingActiveGame = Boolean(
     activeGame && isAutoPilotVotingGame(activeGame.slug)
   );
+  const isTriviaRace = Boolean(
+    activeGame?.slug === "lagos_trivia" && activeSession?.roundState.trivia?.status
+  );
+  const triviaRaceStatus = activeSession?.roundState.trivia?.status;
+  const triviaRaceProgressText = (() => {
+    if (!isTriviaRace || !activeSession) return "";
+    const trivia = activeSession.roundState.trivia!;
+    const revealedTeams = data.teams.filter(
+      (t) => t.isRevealed && t.members.length > 0
+    );
+    const totalQ = activeGame
+      ? activeGame.prompts.filter(
+          (p) => data.event.includeSpicyPrompts || p.tag !== "spicy"
+        ).length
+      : 30;
+    if (trivia.status === "picking_captains") return "Picking Captains";
+    if (trivia.status === "match_over") return "Race Complete";
+    return revealedTeams
+      .map((t) => {
+        const prog = trivia.teamProgress?.[t.id];
+        return `${t.name}: ${prog?.finishedAt ? "DONE" : `${Object.keys(prog?.answers ?? {}).length}/${totalQ}`}`;
+      })
+      .join(" · ");
+  })();
 
   const visiblePrompts = activeGame
     ? activeGame.prompts.filter(
@@ -138,7 +162,9 @@ export function GamesRunnerPanel({
             <div>
               <p className="text-xs font-semibold text-emerald-700">
                 Active Game ·{" "}
-                {isVotingActiveGame
+                {isTriviaRace
+                  ? triviaRaceProgressText
+                  : isVotingActiveGame
                   ? `${lockedInCount} / ${eligibleVoters.length} locked in`
                   : `${Object.keys(activeSession.roundState.responses).length} responses`}
               </p>
@@ -186,7 +212,9 @@ export function GamesRunnerPanel({
           <div className="rounded-xl bg-[#F4F5F6] border border-neutral-200 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-neutral-600">
-                {activeGame.slug === "who_said_it"
+                {isTriviaRace
+                  ? `Knowledge Rival · ${triviaRaceProgressText}`
+                  : activeGame.slug === "who_said_it"
                   ? "Anonymous Fun Fact"
                   : activeGame.slug === "who_dropped_track"
                   ? "Mystery Playlist Song"
@@ -200,6 +228,7 @@ export function GamesRunnerPanel({
                       visiblePrompts.length
                     )}`}
               </span>
+              {!isTriviaRace && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -252,6 +281,7 @@ export function GamesRunnerPanel({
                   <Edit3 className="h-3.5 w-3.5" /> Edit
                 </button>
               </div>
+              )}
             </div>
 
             {isVotingActiveGame && (
@@ -594,7 +624,31 @@ export function GamesRunnerPanel({
 
                 {activeGame.slug !== "two_truths" && (
                   <div className="flex gap-2 ml-auto">
-                    {!activeSession.roundState.isRevealed ? (
+                    {isTriviaRace ? (
+                      triviaRaceStatus === "racing" ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                "End Knowledge Rival now and award final points + Speed Bonus?"
+                              )
+                            ) {
+                              return;
+                            }
+                            void postGameAction({
+                              action: "reveal_round",
+                              autoAwardPoints: true,
+                            });
+                          }}
+                          className={BTN_PRIMARY}
+                        >
+                          <Eye className="h-4 w-4" />
+                          End &amp; Score Race
+                        </button>
+                      ) : null
+                    ) : !activeSession.roundState.isRevealed ? (
                       <button
                         type="button"
                         disabled={busy}

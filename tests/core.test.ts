@@ -60,7 +60,7 @@ import {
   TRIVIA_SPEED_BONUS_POINTS,
   usesManualReadyNext,
 } from "../src/lib/game-autopilot";
-import { CURATED_SECRET_MISSIONS } from "../src/lib/data/games-library";
+import { CURATED_NICKNAMES, CURATED_SECRET_MISSIONS } from "../src/lib/data/games-library";
 import {
   pickWhoDroppedTrack,
   pickWhoSaidItFact,
@@ -2303,4 +2303,98 @@ test("Mafia guards: no partner kill, no self-target except Doctor, Villager Inst
     songs: [],
   });
   assert.deepEqual(dash.missionProgress, { completed: 2, total: 6 });
+});
+
+test("Pre-picnic audit guards: curated nicknames, checked-in filters for Who Said It & Tracks, and live Trivia race protection", () => {
+  assert.ok(CURATED_NICKNAMES.length >= 10);
+  assert.equal(new Set(CURATED_NICKNAMES).size, CURATED_NICKNAMES.length);
+
+  const seed = createDemoSeedState();
+  const [checkedInG, absentG] = seed.guests;
+  const checkedInGuest = {
+    ...checkedInG,
+    displayName: "Akorede Amuza",
+    checkedInAt: new Date().toISOString(),
+    funFact: "I secretly sing Celine Dion",
+  };
+  const absentGuest = {
+    ...absentG,
+    displayName: "Absent Guest",
+    checkedInAt: null,
+    funFact: "Should not be picked when others are checked in",
+  };
+
+  // Alias "Amuza" matches "Akorede Amuza" and absent guests are skipped
+  const pickedFact = pickWhoSaidItFact(
+    [checkedInGuest, absentGuest],
+    undefined,
+    [{ id: "q1", text: "Tax planning not fraud", authorName: "Amuza", tag: "fun" }]
+  );
+  assert.ok(pickedFact);
+  assert.equal(pickedFact?.authorId, checkedInGuest.id);
+
+  // pickWhoDroppedTrack prefers checked-in guest's song over absent guest's song
+  const track = pickWhoDroppedTrack(
+    [
+      {
+        id: "song-absent",
+        eventId: seed.event.id,
+        guestId: absentGuest.id,
+        title: "Absent Song",
+        artist: "Artist A",
+        normalizedKey: "absent-a",
+        spotifyUrl: "https://open.spotify.com/track/1111111111111111111111",
+        spotifyTrackId: "1111111111111111111111",
+        artworkUrl: "",
+        category: "arrival",
+        status: "approved",
+        createdAt: "",
+      },
+      {
+        id: "song-here",
+        eventId: seed.event.id,
+        guestId: checkedInGuest.id,
+        title: "Here Song",
+        artist: "Artist B",
+        normalizedKey: "here-b",
+        spotifyUrl: "https://open.spotify.com/track/2222222222222222222222",
+        spotifyTrackId: "2222222222222222222222",
+        artworkUrl: "",
+        category: "arrival",
+        status: "approved",
+        createdAt: "",
+      },
+    ],
+    undefined,
+    undefined,
+    new Set([checkedInGuest.id])
+  );
+  assert.equal(track?.songId, "song-here");
+
+  // buildNextPromptRoundState does NOT wipe an active Knowledge Rival race
+  const triviaGame = seed.games.find((g) => g.slug === "lagos_trivia")!;
+  const racingState: import("../src/lib/types").GameRoundState = {
+    roundNumber: 1,
+    promptIndex: 0,
+    isRevealed: false,
+    responses: {},
+    trivia: {
+      status: "racing",
+      raceDurationSeconds: 240,
+      raceStartedAt: new Date().toISOString(),
+      raceEndsAt: new Date(Date.now() + 180_000).toISOString(),
+      captainsByTeamId: { "t1": { guestId: checkedInGuest.id, displayName: checkedInGuest.displayName } },
+      teamProgress: { "t1": { currentIndex: 5, answers: { "0": "B" }, correctCount: 1, finishedAt: null } },
+    },
+  };
+  const nextAfterAdminTap = buildNextPromptRoundState({
+    game: triviaGame,
+    currentRoundState: racingState,
+    guests: [checkedInGuest],
+    songs: [],
+    includeSpicyPrompts: true,
+    delta: 1,
+  });
+  assert.equal(nextAfterAdminTap.trivia?.status, "racing");
+  assert.equal(nextAfterAdminTap.trivia?.teamProgress?.["t1"]?.currentIndex, 5);
 });

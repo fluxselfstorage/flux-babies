@@ -1994,12 +1994,16 @@ export function buildNextPromptRoundState(params: {
       : [...(currentRoundState.usedQuotes ?? []), wsi.quote]
     : currentRoundState.usedQuotes;
 
+  const checkedInIds = new Set(
+    guests.filter((g) => Boolean(g.checkedInAt)).map((g) => g.id)
+  );
   const wdt =
     game.slug === "who_dropped_track"
       ? pickWhoDroppedTrack(
           songs,
           currentRoundState.trackSongId,
-          currentRoundState.usedSongIds
+          currentRoundState.usedSongIds,
+          checkedInIds.size > 0 ? checkedInIds : undefined
         )
       : null;
   const nextUsedSongIds = wdt
@@ -2062,7 +2066,9 @@ export function buildNextPromptRoundState(params: {
         : undefined,
     trivia:
       game.slug === "lagos_trivia"
-        ? initTriviaRaceState()
+        ? currentRoundState.trivia?.status === "racing"
+          ? currentRoundState.trivia
+          : initTriviaRaceState()
         : undefined,
     correctChoice: undefined,
     isRevealed: false,

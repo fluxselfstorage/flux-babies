@@ -107,7 +107,7 @@ export function SecretMissionCard({
   return (
     <div className="space-y-2">
       <div
-        className="perspective-1000 select-none touch-none"
+        className="perspective-1000 select-none touch-pan-y"
         onPointerDown={startHold}
         onPointerUp={endHold}
         onPointerLeave={endHold}
@@ -119,7 +119,11 @@ export function SecretMissionCard({
           className="relative preserve-3d min-h-[188px] cursor-pointer"
         >
           {/* FRONT */}
-          <div className="backface-hidden absolute inset-0 rounded-2xl bg-[#0E2A1F] p-5 text-white flex flex-col justify-between">
+          <div
+            className={`backface-hidden absolute inset-0 rounded-2xl bg-[#0E2A1F] p-5 text-white flex flex-col justify-between ${
+              showFront ? "" : "pointer-events-none"
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-emerald-300">
                 Secret Mission
@@ -171,7 +175,11 @@ export function SecretMissionCard({
           </div>
 
           {/* BACK */}
-          <div className="backface-hidden rotate-y-180 absolute inset-0 rounded-2xl bg-white border border-[#0E2A1F]/20 p-5 text-[#111827] flex flex-col justify-between shadow-sm">
+          <div
+            className={`backface-hidden rotate-y-180 absolute inset-0 rounded-2xl bg-white border border-[#0E2A1F]/20 p-5 text-[#111827] flex flex-col justify-between shadow-sm ${
+              showFront ? "pointer-events-none" : ""
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold">
                 Your Mission

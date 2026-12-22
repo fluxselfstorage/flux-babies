@@ -54,7 +54,10 @@ export async function POST(req: Request) {
   if (!auth.ok) {
     const gateCheck = await repo.verifyVenueGate(parsed.data.gateCode);
     if (!gateCheck.ok) {
-      recordFailedAttempt(rateLimitKey);
+      // Do not lock out park hotspots when guests scan before check-in is opened
+      if (!gateCheck.error.toLowerCase().includes("not been opened")) {
+        recordFailedAttempt(rateLimitKey);
+      }
       return NextResponse.json(
         { error: gateCheck.error },
         { status: gateCheck.status }
@@ -91,7 +94,9 @@ export async function POST(req: Request) {
       parsed.data.gateCode
     );
     if (!result.ok) {
-      recordFailedAttempt(rateLimitKey);
+      if (!result.error.toLowerCase().includes("not been opened")) {
+        recordFailedAttempt(rateLimitKey);
+      }
       return NextResponse.json(
         { error: result.error },
         { status: result.status }
@@ -116,7 +121,9 @@ export async function POST(req: Request) {
     parsed.data.gateCode
   );
   if (!result.ok) {
-    recordFailedAttempt(rateLimitKey);
+    if (!result.error.toLowerCase().includes("not been opened")) {
+      recordFailedAttempt(rateLimitKey);
+    }
     return NextResponse.json(
       { error: result.error },
       { status: result.status }

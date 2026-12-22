@@ -443,6 +443,20 @@ DROP POLICY IF EXISTS "public_read_events" ON public.events;
 CREATE POLICY "public_read_events" ON public.events
   FOR SELECT TO anon, authenticated USING (true);
 
+-- Hide sensitive venue_gate_code from anon/authenticated PostgREST queries
+REVOKE SELECT ON public.events FROM anon, authenticated;
+GRANT SELECT (
+  id, slug, name, tagline, event_date, venue_name, venue_address,
+  venue_maps_url, park_spot_note, park_spot_map_url, bring_checklist,
+  shared_album_url, active_stage_key, check_in_open, include_spicy_prompts,
+  leaderboard_visible, awards_voting_open, sync_version, screen_down_active,
+  screen_down_title, screen_down_instructions, screen_down_started_at,
+  playlist_submissions_open, playlist_voting_open, max_songs_per_guest,
+  spotify_playlist_url, dress_code, contribution_bank_name,
+  contribution_account_number, contribution_account_name,
+  contribution_amount_note, created_at
+) ON public.events TO anon, authenticated;
+
 DROP POLICY IF EXISTS "public_read_stages" ON public.event_stages;
 CREATE POLICY "public_read_stages" ON public.event_stages
   FOR SELECT TO anon, authenticated USING (true);

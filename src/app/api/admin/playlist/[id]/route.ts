@@ -1,11 +1,27 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth/guards";
 import { getRepository } from "@/lib/data";
+import {
+  isSpotifySyncConfigured,
+  syncTracksToSpotifyPlaylist,
+} from "@/lib/spotify-sync";
 
 const modSchema = z.object({
   status: z.enum(["pending", "approved", "rejected"]),
 });
+
+function scheduleSpotifySync(repo: ReturnType<typeof getRepository>) {
+  if (!isSpotifySyncConfigured()) return;
+  after(async () => {
+    try {
+      const payload = await repo.getApprovedSpotifySyncPayload();
+      await syncTracksToSpotifyPlaylist(payload.trackIds, payload.playlistUrl);
+    } catch {
+      // Best-effort non-blocking Spotify sync
+    }
+  });
+}
 
 export async function PATCH(
   req: Request,
@@ -26,6 +42,7 @@ export async function PATCH(
   const { id } = await context.params;
   const repo = getRepository();
   await repo.moderateSong(auth.admin.displayName, id, parsed.data.status);
+  scheduleSpotifySync(repo);
   return NextResponse.json({ ok: true });
 }
 
@@ -39,5 +56,6 @@ export async function DELETE(
   const { id } = await context.params;
   const repo = getRepository();
   await repo.deleteSong(auth.admin.displayName, id);
+  scheduleSpotifySync(repo);
   return NextResponse.json({ ok: true });
 }

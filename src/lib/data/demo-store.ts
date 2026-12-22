@@ -2470,9 +2470,15 @@ export class DemoFileRepository implements EventRepository {
         game.slug === "who_said_it"
           ? pickWhoSaidItFact(state.guests, undefined, game.prompts)
           : null;
+      const checkedInIds = new Set(checkedIn.map((g) => g.id));
       const wdt =
         game.slug === "who_dropped_track"
-          ? pickWhoDroppedTrack(state.songs)
+          ? pickWhoDroppedTrack(
+              state.songs,
+              undefined,
+              undefined,
+              checkedInIds.size > 0 ? checkedInIds : undefined
+            )
           : null;
       const roles =
         game.slug === "mafia" ? dealMafiaRoles(state.guests) : undefined;
@@ -2604,47 +2610,67 @@ export class DemoFileRepository implements EventRepository {
       } else if (input.action === "reveal_round") {
         if (game?.slug === "lagos_trivia") {
           const revealedTeams = buildTeamDTOs(state).filter((t) => t.isRevealed);
-          const visiblePrompts = game.prompts.filter(
-            (p) => state.event.includeSpicyPrompts || p.tag !== "spicy"
-          );
-          const ans =
-            input.correctChoice ??
-            visiblePrompts[
-              session.roundState.promptIndex %
-                Math.max(1, visiblePrompts.length)
-            ]?.answer;
-          const awards = input.autoAwardPoints
-            ? computeTriviaAwards({
-                game,
-                roundState: session.roundState,
-                teams: revealedTeams,
-                includeSpicyPrompts: state.event.includeSpicyPrompts,
-              })
-            : [];
-          session.roundState = {
-            ...session.roundState,
-            isRevealed: true,
-            correctChoice: ans,
-            pointsAwarded:
-              Boolean(session.roundState.pointsAwarded) || awards.length > 0,
-            roundEndsAt: null,
-            autoAdvanceAt: session.roundState.autoPilot
-              ? new Date(
-                  Date.now() + getRevealPauseSeconds(game.slug) * 1000
-                ).toISOString()
-              : null,
-          };
-          for (const a of awards) {
-            state.gameScores.push({
-              id: crypto.randomUUID(),
-              eventId: state.event.id,
-              sessionId: session.id,
-              teamId: a.teamId ?? null,
-              guestId: a.guestId ?? null,
-              points: a.points,
-              note: a.note,
-              createdAt: now,
+          if (session.roundState.trivia?.status !== undefined) {
+            const fin = finalizeTriviaRace({
+              roundState: session.roundState,
+              teams: revealedTeams,
             });
+            session.roundState = fin.nextRoundState;
+            for (const a of fin.scoreAwards) {
+              state.gameScores.push({
+                id: crypto.randomUUID(),
+                eventId: state.event.id,
+                sessionId: session.id,
+                teamId: a.teamId ?? null,
+                guestId: a.guestId ?? null,
+                points: a.points,
+                note: a.note,
+                createdAt: now,
+              });
+            }
+          } else {
+            const visiblePrompts = game.prompts.filter(
+              (p) => state.event.includeSpicyPrompts || p.tag !== "spicy"
+            );
+            const ans =
+              input.correctChoice ??
+              visiblePrompts[
+                session.roundState.promptIndex %
+                  Math.max(1, visiblePrompts.length)
+              ]?.answer;
+            const awards = input.autoAwardPoints
+              ? computeTriviaAwards({
+                  game,
+                  roundState: session.roundState,
+                  teams: revealedTeams,
+                  includeSpicyPrompts: state.event.includeSpicyPrompts,
+                })
+              : [];
+            session.roundState = {
+              ...session.roundState,
+              isRevealed: true,
+              correctChoice: ans,
+              pointsAwarded:
+                Boolean(session.roundState.pointsAwarded) || awards.length > 0,
+              roundEndsAt: null,
+              autoAdvanceAt: session.roundState.autoPilot
+                ? new Date(
+                    Date.now() + getRevealPauseSeconds(game.slug) * 1000
+                  ).toISOString()
+                : null,
+            };
+            for (const a of awards) {
+              state.gameScores.push({
+                id: crypto.randomUUID(),
+                eventId: state.event.id,
+                sessionId: session.id,
+                teamId: a.teamId ?? null,
+                guestId: a.guestId ?? null,
+                points: a.points,
+                note: a.note,
+                createdAt: now,
+              });
+            }
           }
         } else {
           const { nextRoundState, scoreAwards } = applyRoundReveal({
@@ -2698,8 +2724,13 @@ export class DemoFileRepository implements EventRepository {
           logActivity(state, "admin", adminName, "impostors_dealt");
         } else {
           const newRoles = dealMafiaRoles(state.guests);
+          session.roundState.roundNumber = (session.roundState.roundNumber ?? 1) + 1;
           session.roundState.rolesByGuestId = newRoles;
           session.roundState.mafia = initMafiaState(state.guests, newRoles);
+          session.roundState.responses = {};
+          session.roundState.nextRoundReadyIds = [];
+          session.roundState.isRevealed = false;
+          session.roundState.pointsAwarded = false;
           logActivity(state, "admin", adminName, "mafia_roles_dealt");
         }
       } else if (input.action === "set_autopilot") {

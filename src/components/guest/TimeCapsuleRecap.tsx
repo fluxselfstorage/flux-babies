@@ -16,7 +16,9 @@ export function TimeCapsuleRecap({ data }: { data: GuestDashboardDTO }) {
   const mySoloPoints =
     data.leaderboard.individuals.find((p) => p.guestId === data.self.id)
       ?.points ?? 0;
-  const winningTeam = data.leaderboard.teams[0] ?? null;
+  const topTeamCandidate = data.leaderboard.teams[0] ?? null;
+  const winningTeam =
+    topTeamCandidate && topTeamCandidate.points > 0 ? topTeamCandidate : null;
   const revealedAwards = data.awards.filter(
     (a) => a.isRevealed && a.winnerName
   );
@@ -41,12 +43,14 @@ export function TimeCapsuleRecap({ data }: { data: GuestDashboardDTO }) {
         await navigator.share({ title: "Flux Babies Wrapped", text });
         return;
       }
-      await navigator.clipboard.writeText(text);
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2400);
+      }
     } catch {
-      // User dismissed share sheet or clipboard unavailable
+      // User dismissed share sheet or clipboard unavailable — do not show false success
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2400);
   }
 
   return (

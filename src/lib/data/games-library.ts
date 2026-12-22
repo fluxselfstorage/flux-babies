@@ -439,6 +439,23 @@ export const DEFAULT_AWARDS_LIBRARY: Array<{
   },
 ];
 
+export const CURATED_NICKNAMES: string[] = [
+  "Ikeja Royalty",
+  "Soft Life CEO",
+  "Jollof Sommelier",
+  "Mainland Icon",
+  "Detty Dec Legend",
+  "Vibe Director",
+  "Picnic Diplomat",
+  "Grass Runway",
+  "Steeze Captain",
+  "No Stress General",
+  "Small Chops Minister",
+  "Golden Hour MVP",
+  "Plot Twist",
+  "Certified Cruise",
+];
+
 export const CURATED_SECRET_MISSIONS: string[] = [
   "Get someone to say 'God abeg' out loud before the 2nd game ends without prompting them directly.",
   "Casually convince someone to switch seats with you without explaining why.",

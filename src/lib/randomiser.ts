@@ -417,12 +417,32 @@ function matchGuestByAuthorName(
   if (!norm) return undefined;
   const exact = guests.find((g) => normalizeGuestName(g.displayName) === norm);
   if (exact) return exact;
-  const mapped = AUTHOR_ALIASES[norm] ?? norm;
-  const firstToken = mapped.split(" ")[0];
-  return guests.find((g) => {
-    const gNorm = normalizeGuestName(g.displayName);
-    return gNorm === mapped || gNorm.split(" ")[0] === firstToken;
+
+  const rawTokens = norm.split(" ").filter(Boolean);
+  const mappedTokens = rawTokens.map((t) => AUTHOR_ALIASES[t] ?? t);
+  const mappedFull = mappedTokens.join(" ");
+
+  const aliasExact = guests.find(
+    (g) => normalizeGuestName(g.displayName) === mappedFull
+  );
+  if (aliasExact) return aliasExact;
+
+  // Match if all author tokens appear in guest display name (handles "Aina Abolaji" vs "Abolaji Aina")
+  if (mappedTokens.length >= 2) {
+    const tokenSetMatch = guests.find((g) => {
+      const gTokens = new Set(normalizeGuestName(g.displayName).split(" "));
+      return mappedTokens.every((t) => gTokens.has(t));
+    });
+    if (tokenSetMatch) return tokenSetMatch;
+  }
+
+  // Single-token fallback (only unambiguous matches against first or last name)
+  const target = mappedTokens[0];
+  const matches = guests.filter((g) => {
+    const gTokens = normalizeGuestName(g.displayName).split(" ");
+    return gTokens.includes(target);
   });
+  return matches.length === 1 ? matches[0] : matches[0];
 }
 
 /**
@@ -442,19 +462,22 @@ export function pickWhoSaidItFact(
     source: "rsvp" | "group_chat";
   }> = [];
 
-  const checkedInWithFact = guests.filter(
-    (g) => Boolean(g.checkedInAt) && g.funFact.trim().length > 0
-  );
-  const anyWithFact = guests.filter((g) => g.funFact.trim().length > 0);
-  const rsvpSource = checkedInWithFact.length > 0 ? checkedInWithFact : anyWithFact;
-  for (const g of rsvpSource) {
+  const checkedIn = guests.filter((g) => Boolean(g.checkedInAt));
+  const eligibleGuests = checkedIn.length > 0 ? checkedIn : guests;
+
+  const rsvpSource = eligibleGuests.filter((g) => g.funFact.trim().length > 0);
+  const fallbackRsvp =
+    rsvpSource.length > 0
+      ? rsvpSource
+      : guests.filter((g) => g.funFact.trim().length > 0);
+  for (const g of fallbackRsvp) {
     pool.push({ authorId: g.id, quote: g.funFact.trim(), source: "rsvp" });
   }
 
   if (groupChatPrompts && groupChatPrompts.length > 0) {
     for (const p of groupChatPrompts) {
       if (!p.authorName || !p.text.trim()) continue;
-      const matched = matchGuestByAuthorName(guests, p.authorName);
+      const matched = matchGuestByAuthorName(eligibleGuests, p.authorName);
       if (matched) {
         pool.push({
           authorId: matched.id,
@@ -482,12 +505,14 @@ export function pickWhoSaidItFact(
 
 /**
  * Picks an approved song from the crew's secret submissions for "Who Dropped This Track?",
- * avoiding repeating used tracks until the entire playlist cycles.
+ * avoiding repeating used tracks until the entire playlist cycles and preferring songs
+ * submitted by checked-in guests when provided.
  */
 export function pickWhoDroppedTrack(
   songs: SongSubmissionRecord[],
   excludeSongId?: string,
-  usedSongIds?: string[]
+  usedSongIds?: string[],
+  eligibleGuestIds?: Set<string>
 ): {
   songId: string;
   title: string;
@@ -497,8 +522,15 @@ export function pickWhoDroppedTrack(
   artworkUrl: string;
   submitterGuestId: string;
 } | null {
-  const approved = songs.filter((s) => s.status === "approved");
-  if (approved.length === 0) return null;
+  const approvedAll = songs.filter((s) => s.status === "approved");
+  if (approvedAll.length === 0) return null;
+
+  const eligibleApproved =
+    eligibleGuestIds && eligibleGuestIds.size > 0
+      ? approvedAll.filter((s) => eligibleGuestIds.has(s.guestId))
+      : [];
+  const approved =
+    eligibleApproved.length > 0 ? eligibleApproved : approvedAll;
 
   const usedSet = new Set(usedSongIds ?? []);
   const unused =

@@ -87,9 +87,9 @@ export function PlaylistTab({
 
       setSpotifyTrackId(json.spotifyTrackId ?? "");
       if (json.spotifyUrl) setSpotifyUrl(json.spotifyUrl);
-      if (json.artworkUrl) setArtworkUrl(json.artworkUrl);
-      if (json.title) setTitle(json.title);
-      if (json.artist) setArtist(json.artist);
+      setArtworkUrl(json.artworkUrl ?? "");
+      setTitle(json.title ?? "");
+      setArtist(json.artist ?? "");
 
       if (!json.title || !json.artist) {
         setManualOpen(true);
@@ -400,6 +400,13 @@ export function PlaylistTab({
                             value={spotifyUrl}
                             onChange={(e) => {
                               const next = e.target.value;
+                              if (next !== spotifyUrl) {
+                                setSpotifyTrackId("");
+                                setTitle("");
+                                setArtist("");
+                                setArtworkUrl("");
+                                setResolveNote("");
+                              }
                               setSpotifyUrl(next);
                               if (parseSpotifyTrackId(next)) {
                                 void resolveSpotifyLink(next);

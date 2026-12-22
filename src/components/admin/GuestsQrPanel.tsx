@@ -66,6 +66,7 @@ export function GuestsQrPanel({
     useState<ContributionStatus>("unpaid");
   const [editContribAmount, setEditContribAmount] = useState("");
   const [editContribNote, setEditContribNote] = useState("");
+  const [editError, setEditError] = useState("");
   const [resetPinResult, setResetPinResult] = useState<string | null>(null);
 
   // Merge guest modal
@@ -124,11 +125,14 @@ export function GuestsQrPanel({
       setNewContribAmount("");
       setAddOpen(false);
       await onRefresh();
+    } else {
+      window.alert(json.error ?? "Could not add guest.");
     }
   }
 
   function openEdit(guest: GuestAdminDTO) {
     setEditingGuest(guest);
+    setEditError("");
     setEditName(guest.displayName);
     setEditNickname(guest.nickname || guest.nicknameDraft);
     setEditMission(guest.secretMission || guest.secretMissionDraft);
@@ -143,7 +147,8 @@ export function GuestsQrPanel({
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingGuest) return;
-    await fetch(`/api/admin/guests/${editingGuest.id}`, {
+    setEditError("");
+    const res = await fetch(`/api/admin/guests/${editingGuest.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -159,6 +164,11 @@ export function GuestsQrPanel({
         contributionNote: editContribNote,
       }),
     });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setEditError(json.error ?? "Could not save changes. Check your inputs.");
+      return;
+    }
     setEditingGuest(null);
     await onRefresh();
   }
@@ -191,6 +201,9 @@ export function GuestsQrPanel({
       setMergeSource(null);
       setMergeTargetId("");
       await onRefresh();
+    } else {
+      const json = await res.json().catch(() => ({}));
+      window.alert(json.error ?? "Could not merge guests.");
     }
   }
 
@@ -398,9 +411,20 @@ export function GuestsQrPanel({
                   type="button"
                   aria-label={`Delete ${guest.displayName}`}
                   onClick={async () => {
-                    await fetch(`/api/admin/guests/${guest.id}`, {
+                    if (
+                      !window.confirm(
+                        `Delete ${guest.displayName}? This removes their songs, scores, votes, and check-in permanently.`
+                      )
+                    ) {
+                      return;
+                    }
+                    const res = await fetch(`/api/admin/guests/${guest.id}`, {
                       method: "DELETE",
                     });
+                    if (!res.ok) {
+                      window.alert("Could not delete guest.");
+                      return;
+                    }
                     await onRefresh();
                   }}
                   className={BTN_ICON_DESTRUCTIVE}
@@ -477,11 +501,22 @@ export function GuestsQrPanel({
             <button
               type="button"
               onClick={async () => {
-                await fetch("/api/admin/event", {
+                if (
+                  !window.confirm(
+                    "Rotate the Gate QR code? Any previously printed QR code will immediately stop working."
+                  )
+                ) {
+                  return;
+                }
+                const res = await fetch("/api/admin/event", {
                   method: "PATCH",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ regenerateGateCode: true }),
                 });
+                if (!res.ok) {
+                  window.alert("Could not rotate Gate QR code.");
+                  return;
+                }
                 await onRefresh();
               }}
               className={BTN_SECONDARY}
@@ -586,6 +621,12 @@ export function GuestsQrPanel({
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {editError && (
+              <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-700">
+                {editError}
+              </p>
+            )}
 
             <div>
               <label htmlFor="edit-guest-name" className={LABEL_CLS}>
