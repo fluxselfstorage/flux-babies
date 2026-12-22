@@ -221,9 +221,9 @@ export function SecretMissionCard({
             setPinned(next);
             setIsFlipped(next);
           }}
-          className="text-xs font-medium text-[#6B7280] hover:text-[#0E2A1F] cursor-pointer"
+          className="rounded-full bg-[#F7F5F0] border border-[#E7E3DA] px-3 py-1.5 text-xs font-semibold text-[#0E2A1F] hover:bg-[#EDE9DF] cursor-pointer transition"
         >
-          {pinned ? "Hide card" : "Tap to peek"}
+          {pinned ? "Hide mission" : "Tap to flip & mark done"}
         </button>
       </div>
     </div>

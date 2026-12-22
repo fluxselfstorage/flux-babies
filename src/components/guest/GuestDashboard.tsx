@@ -337,10 +337,12 @@ export function GuestDashboard({
               className="relative h-9 w-9 rounded-full bg-white border border-[#E5E7EB] text-[#0E2A1F] flex items-center justify-center cursor-pointer"
             >
               <Bell className="h-4 w-4" />
-              {hasUnreadAnnouncements && (
+              {(hasUnreadAnnouncements || Boolean(data.activeGame)) && (
                 <span
-                  aria-label="Unread announcements"
-                  className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white"
+                  aria-label={data.activeGame ? "Live game & announcements" : "Unread announcements"}
+                  className={`absolute right-1 top-1 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
+                    hasUnreadAnnouncements ? "bg-rose-500" : "bg-emerald-500 animate-pulse"
+                  }`}
                 />
               )}
             </button>
@@ -364,27 +366,6 @@ export function GuestDashboard({
             </div>
           </div>
         )}
-
-        {/* Pulsing Live-Game Bar Across All Non-Games Tabs */}
-        {data.activeGame && tab !== "games" && (
-          <div className="mx-auto max-w-[430px] px-4 pb-2">
-            <button
-              type="button"
-              onClick={() => setTab("games")}
-              className="w-full rounded-xl bg-[#0E2A1F] text-white px-3.5 py-2 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer shadow-xs"
-            >
-              <span className="flex items-center gap-2 truncate">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                <span className="truncate">
-                  {data.activeGame.game.name} is LIVE
-                </span>
-              </span>
-              <span className="shrink-0 text-emerald-300 font-bold">
-                Tap to join →
-              </span>
-            </button>
-          </div>
-        )}
       </header>
 
       {/* Main Content */}
@@ -400,6 +381,15 @@ export function GuestDashboard({
           >
             {tab === "home" && (
               <div className="space-y-3.5">
+                {/* Live Surprise Drop surfaced right at the TOP so nobody misses it */}
+                {data.activeSurprise && (
+                  <SurpriseDropCard
+                    key={data.activeSurprise.id}
+                    surprise={data.activeSurprise}
+                    checkedInGuests={checkedInAttendees}
+                  />
+                )}
+
                 {/* 1. Deep-Green Balance-Style Hero Card */}
                 <section className="rounded-2xl bg-[#0E2A1F] text-white p-4 space-y-3.5 shadow-sm">
                   <div className="flex items-center justify-between gap-2">
@@ -680,41 +670,6 @@ export function GuestDashboard({
                     </div>
                   )}
                 </section>
-
-                {/* Compact Live Event-Day Callouts (only when active) */}
-                {data.activeSurprise && (
-                  <SurpriseDropCard
-                    key={data.activeSurprise.id}
-                    surprise={data.activeSurprise}
-                    checkedInGuests={checkedInAttendees}
-                  />
-                )}
-
-                {data.activeGame && (
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setTab("games")}
-                    className="w-full rounded-2xl bg-white border border-[#0E2A1F]/25 p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer shadow-xs"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="h-9 w-9 rounded-xl bg-emerald-50 text-[#0E2A1F] flex items-center justify-center shrink-0">
-                        <Gamepad2 className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-semibold text-emerald-700">
-                          Live Game Now
-                        </p>
-                        <p className="font-semibold text-sm text-[#111827] truncate">
-                          {data.activeGame.game.name}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded-lg bg-[#0E2A1F] text-white px-3 py-1.5 text-xs font-semibold shrink-0">
-                      Play
-                    </span>
-                  </motion.button>
-                )}
 
                 {pinnedAnnouncements.map((ann) => (
                   <div
@@ -1180,6 +1135,26 @@ export function GuestDashboard({
                     </button>
                   </div>
                   <div className="overflow-y-auto space-y-2">
+                    {data.activeGame && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnnouncementSheetOpen(false);
+                          setTab("games");
+                        }}
+                        className="w-full rounded-xl bg-[#0E2A1F] text-white px-3.5 py-3 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <span className="truncate">
+                            {data.activeGame.game.name} is LIVE
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-emerald-300 font-bold">
+                          Tap to join →
+                        </span>
+                      </button>
+                    )}
                     {data.announcements.length > 0 ? (
                       data.announcements.map((announcement) => (
                         <article

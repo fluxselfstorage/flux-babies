@@ -1172,14 +1172,22 @@ function ActiveGameCard({
         <div className="space-y-3">
           {/* Private Role Card */}
           <div
-            className="rounded-xl bg-[#0E2A1F] text-white p-4 space-y-3 select-none touch-none"
+            className={`rounded-xl text-white p-4 space-y-3 select-none touch-none transition-colors duration-500 ${
+              isMafiaNight
+                ? "bg-indigo-950/90 border border-indigo-400/35"
+                : "bg-[#0E2A1F]"
+            }`}
             onPointerDown={() => setHolding(true)}
             onPointerUp={() => setHolding(false)}
             onPointerLeave={() => setHolding(false)}
             onPointerCancel={() => setHolding(false)}
           >
             <div className="flex items-center justify-between text-xs text-white/75">
-              <span className="flex items-center gap-1.5 font-medium text-emerald-300">
+              <span
+                className={`flex items-center gap-1.5 font-medium ${
+                  isMafiaNight ? "text-indigo-200" : "text-emerald-300"
+                }`}
+              >
                 <Lock className="h-3.5 w-3.5" />
                 Private Role
               </span>
@@ -2020,8 +2028,10 @@ function ActiveGameCard({
           )
         ))}
 
-      {/* Live Floating Emoji Reactions */}
-      {showReactionsBar && <RevealReactionsBar dark={isMafiaNight} />}
+      {/* Live Floating Emoji Reactions (shared across all phones via Realtime Broadcast) */}
+      {showReactionsBar && (
+        <RevealReactionsBar dark={isMafiaNight} sessionId={activeGame.sessionId} />
+      )}
     </motion.div>
   );
 }
@@ -2047,7 +2057,7 @@ function LiveStandingsCard({
             Live Standings
           </span>
         </div>
-        {leaderboard.teams.length > 0 && leaderboard.individuals.length > 0 && (
+        {leaderboard.teams.length > 0 && (
           <div className="flex rounded-lg bg-[#F7F5F0] p-0.5 text-[11px] font-semibold">
             <button
               type="button"
@@ -2069,7 +2079,7 @@ function LiveStandingsCard({
                   : "text-[#6B7280]"
               }`}
             >
-              Top 3
+              Solo
             </button>
           </div>
         )}
@@ -2106,9 +2116,13 @@ function LiveStandingsCard({
             </div>
           ))}
         </div>
+      ) : leaderboard.individuals.length === 0 ? (
+        <p className="px-4 py-3 text-xs text-[#6B7280]">
+          No solo points scored yet.
+        </p>
       ) : (
         <div className="divide-y divide-[#F3F0EA]">
-          {leaderboard.individuals.slice(0, 3).map((p, idx) => (
+          {leaderboard.individuals.slice(0, 5).map((p, idx) => (
             <div
               key={p.guestId}
               className="px-4 py-2.5 flex items-center justify-between gap-2"
@@ -2213,29 +2227,56 @@ export function GamesTab({
           </div>
         )}
 
-      <SecretMissionCard
-        nickname={data.self.nickname}
-        secretMission={data.self.secretMission}
-        missionCompleted={data.self.missionCompleted}
-        missionsUnlocked={data.self.missionsUnlocked}
-        onToggleComplete={onToggleMission}
-      />
+      {data.activeGame ? (
+        <details className="rounded-2xl bg-white border border-[#E7E3DA] p-3">
+          <summary className="text-xs font-semibold text-[#111827] cursor-pointer select-none flex items-center justify-between">
+            <span>Your Secret Mission</span>
+            <span className="text-[11px] font-medium text-[#6B7280]">
+              {data.self.missionCompleted ? "Completed ✓" : "Tap to open"}
+            </span>
+          </summary>
+          <div className="pt-3">
+            <SecretMissionCard
+              nickname={data.self.nickname}
+              secretMission={data.self.secretMission}
+              missionCompleted={data.self.missionCompleted}
+              missionsUnlocked={data.self.missionsUnlocked}
+              onToggleComplete={onToggleMission}
+            />
+          </div>
+        </details>
+      ) : (
+        <SecretMissionCard
+          nickname={data.self.nickname}
+          secretMission={data.self.secretMission}
+          missionCompleted={data.self.missionCompleted}
+          missionsUnlocked={data.self.missionsUnlocked}
+          onToggleComplete={onToggleMission}
+        />
+      )}
 
-      {/* Games Lineup */}
-      <div className="rounded-2xl bg-white border border-[#E7E3DA] overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-[#F3F0EA] flex items-center justify-between">
+      {/* Games Lineup (tucked into accordion when a game is live to reduce clutter) */}
+      <details
+        open={!data.activeGame}
+        className="rounded-2xl bg-white border border-[#E7E3DA] overflow-hidden"
+      >
+        <summary className="px-4 py-3.5 border-b border-[#F3F0EA] flex items-center justify-between cursor-pointer select-none list-none">
           <div className="flex items-center gap-2">
             <Gamepad2 className="h-4 w-4 text-[#0E2A1F]" />
             <span className="text-xs font-semibold text-[#111827]">
               Picnic Games ({data.gamesLibrary.length})
             </span>
           </div>
-          {canGuestLaunch && (
+          {canGuestLaunch ? (
             <span className="text-[11px] font-medium text-emerald-700">
               Tap Play to start
             </span>
+          ) : (
+            <span className="text-[11px] font-medium text-[#6B7280]">
+              {data.activeGame ? "Tap to browse" : ""}
+            </span>
           )}
-        </div>
+        </summary>
         <div className="divide-y divide-[#F3F0EA]">
           {data.gamesLibrary.map((g, idx) => {
             const isTeamGame =
@@ -2280,7 +2321,7 @@ export function GamesTab({
             );
           })}
         </div>
-      </div>
+      </details>
     </div>
   );
 }

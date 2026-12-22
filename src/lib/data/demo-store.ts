@@ -796,6 +796,9 @@ export class DemoFileRepository implements EventRepository {
       if (patch.activeStageKey === "check_in" && patch.checkInOpen === undefined) {
         state.event.checkInOpen = true;
       }
+      if (patch.activeStageKey === "awards" && patch.awardsVotingOpen === undefined) {
+        state.event.awardsVotingOpen = true;
+      }
       logActivity(state, "admin", adminName, "stage_changed", {
         stage: patch.activeStageKey,
       });

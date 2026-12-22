@@ -1789,6 +1789,9 @@ export class SupabaseRepository implements EventRepository {
       if (patch.activeStageKey === "check_in" && patch.checkInOpen === undefined) {
         updates.check_in_open = true;
       }
+      if (patch.activeStageKey === "awards" && patch.awardsVotingOpen === undefined) {
+        updates.awards_voting_open = true;
+      }
       await this.logActivity(event.id, "admin", adminName, "stage_changed", {
         stage: patch.activeStageKey,
       });
