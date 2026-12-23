@@ -42,6 +42,14 @@ export const CHARADES_TURN_SECONDS = 45;
 export const CHARADES_WORDS_PER_ACTOR = 4;
 export const CHARADES_WORDS_PER_TEAM = 20;
 
+export function getCharadesWordsPerActor(teamMemberCount: number): number {
+  if (teamMemberCount <= 0) return CHARADES_WORDS_PER_ACTOR;
+  return Math.max(
+    CHARADES_WORDS_PER_ACTOR,
+    Math.ceil(CHARADES_WORDS_PER_TEAM / teamMemberCount)
+  );
+}
+
 export interface ScoreAwardEntry {
   guestId?: string | null;
   teamId?: string | null;
@@ -1367,7 +1375,8 @@ export function handleCharadesAction(params: {
       }
     }
 
-    const reachedActorLimit = nextWordsThisTurn >= CHARADES_WORDS_PER_ACTOR;
+    const wordsPerActor = getCharadesWordsPerActor(activeTeam?.members.length ?? 0);
+    const reachedActorLimit = nextWordsThisTurn >= wordsPerActor;
     const reachedTeamLimit = Boolean(
       activeTeamId &&
         (nextTeamWordsGuessed[activeTeamId] ?? 0) >= CHARADES_WORDS_PER_TEAM

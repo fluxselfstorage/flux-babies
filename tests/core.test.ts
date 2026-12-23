@@ -46,6 +46,7 @@ import {
   countEligibleResponses,
   finalizeTriviaRace,
   getCharadesCurrentPromptIndex,
+  getCharadesWordsPerActor,
   getNextRoundReadyThreshold,
   getVoteDurationSeconds,
   handleCharadesAction,
@@ -1551,8 +1552,12 @@ test("Zero-Host Charades 45s relay uses disjoint 20-word decks, Opposing Referee
   });
   assert.equal(badConfirm.ok, false);
 
-  // Opposing team confirms 4 words -> Team Alpha earns 40 pts & turn completes
-  for (let i = 0; i < CHARADES_WORDS_PER_ACTOR; i += 1) {
+  assert.equal(getCharadesWordsPerActor(5), 4);
+  assert.equal(getCharadesWordsPerActor(4), 5);
+
+  // Opposing team confirms all words for actor a1 (scaled dynamically for team size) -> turn completes
+  const actorLimit = getCharadesWordsPerActor(teams[0].members.length);
+  for (let i = 0; i < actorLimit; i += 1) {
     const confirm = handleCharadesAction({
       game: chGame,
       roundState: rs,
@@ -1571,7 +1576,7 @@ test("Zero-Host Charades 45s relay uses disjoint 20-word decks, Opposing Referee
     }
   }
   assert.equal(rs.charades?.status, "turn_result");
-  assert.equal(rs.charades?.teamScores?.["team-a"], 40);
+  assert.equal(rs.charades?.teamScores?.["team-a"], actorLimit * 10);
 
   // Next turn rotates to teammate a2 on Team Alpha first
   const nextTurn = handleCharadesAction({

@@ -37,9 +37,9 @@ import type {
 import { normalizeGuestName } from "../randomiser";
 import {
   canForceRevealRound,
-  CHARADES_WORDS_PER_ACTOR,
   CHARADES_WORDS_PER_TEAM,
   getCharadesCurrentPromptIndex,
+  getCharadesWordsPerActor,
   getEligibleVoters,
   getNextRoundReadyThreshold,
   isAutoPilotVotingGame,
@@ -840,7 +840,7 @@ export function sanitizeActiveGameDTO(params: {
       status: charadesStateRaw.status,
       turnEndsAt: charadesStateRaw.turnEndsAt,
       actorWordsCompleted: charadesStateRaw.actorWordsCompleted ?? 0,
-      wordsPerActor: CHARADES_WORDS_PER_ACTOR,
+      wordsPerActor: getCharadesWordsPerActor(activeTeam?.members.length ?? 0),
       teamProgress: activeTeams.map((t) => ({
         teamId: t.id,
         teamName: t.name,
